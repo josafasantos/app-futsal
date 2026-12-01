@@ -6,102 +6,46 @@ export const ReportsView: React.FC = () => {
   const { state, historyLoading } = useApp();
   const [reportTab, setReportTab] = useState<'goals' | 'matches' | 'history'>('goals');
 
-  const players = state.players;
+  const players = new Map(Object.entries(state.players));
   const matchHistory = state.matchHistory;
 
   // 1. Goal Scorers calculation (Artilharia)
-  const goalCounts: Record<string, { name: string; count: number }> = {};
+  const goalCounts = new Map<string, { id: string; name: string; count: number }>();
   matchHistory.forEach(match => {
     match.goals.forEach(goal => {
-      if (goal.playerId) {
-        if (!goalCounts[goal.playerId]) {
-          goalCounts[goal.playerId] = {
-            name: players[goal.playerId]?.name || goal.playerName || goal.playerId,
-            count: 0
-          };
-        }
-        goalCounts[goal.playerId].count += 1;
-      }
+      if (!goal.playerId) return;
+      const player = players.get(goal.playerId);
+      if (!player) return;
+      const count = goalCounts.get(player.id);
+      if (count) count.count += 1;
+      else goalCounts.set(player.id, { id: player.id, name: player.name, count: 1 });
     });
   });
 
-  const sortedScorers = Object.entries(goalCounts)
-    .map(([id, data]) => ({ id, ...data }))
-    .sort((a, b) => b.count - a.count);
+  const sortedScorers = [...goalCounts.values()].sort((a, b) => b.count - a.count);
 
   // 2. Player Performance (Vitórias, Empates, Derrotas, Aproveitamento)
-  const statsMap: Record<
-    string,
-    { id: string; name: string; matches: number; wins: number; draws: number; losses: number; points: number }
-  > = {};
-
-  Object.values(players).forEach(p => {
-    statsMap[p.id] = {
-      id: p.id,
-      name: p.name,
-      matches: 0,
-      wins: 0,
-      draws: 0,
-      losses: 0,
-      points: 0
-    };
-  });
+  const statsMap = new Map(Array.from(players.values(), player => [
+    player.id, { id: player.id, name: player.name, matches: 0, wins: 0, points: 0 }
+  ]));
 
   matchHistory.forEach(match => {
-    const winner = match.winner;
-
-    // Team A players
-    match.teamA.playerIds.forEach(id => {
-      if (!statsMap[id]) {
-        statsMap[id] = {
-          id,
-          name: players[id]?.name || match.teamA.playerNames[match.teamA.playerIds.indexOf(id)] || id,
-          matches: 0,
-          wins: 0,
-          draws: 0,
-          losses: 0,
-          points: 0
-        };
+    for (const [side, team] of [['A', match.teamA], ['B', match.teamB]] as const) {
+      for (const id of team.playerIds) {
+        const stats = statsMap.get(id);
+        if (!stats) continue;
+        stats.matches += 1;
+        if (match.winner === side) {
+          stats.wins += 1;
+          stats.points += 3;
+        } else if (match.winner === 'DRAW') {
+          stats.points += 1;
+        }
       }
-      statsMap[id].matches += 1;
-      if (winner === 'A') {
-        statsMap[id].wins += 1;
-        statsMap[id].points += 3;
-      } else if (winner === 'DRAW') {
-        statsMap[id].draws += 1;
-        statsMap[id].points += 1;
-      } else {
-        statsMap[id].losses += 1;
-      }
-    });
-
-    // Team B players
-    match.teamB.playerIds.forEach(id => {
-      if (!statsMap[id]) {
-        statsMap[id] = {
-          id,
-          name: players[id]?.name || match.teamB.playerNames[match.teamB.playerIds.indexOf(id)] || id,
-          matches: 0,
-          wins: 0,
-          draws: 0,
-          losses: 0,
-          points: 0
-        };
-      }
-      statsMap[id].matches += 1;
-      if (winner === 'B') {
-        statsMap[id].wins += 1;
-        statsMap[id].points += 3;
-      } else if (winner === 'DRAW') {
-        statsMap[id].draws += 1;
-        statsMap[id].points += 1;
-      } else {
-        statsMap[id].losses += 1;
-      }
-    });
+    }
   });
 
-  const sortedStats = Object.values(statsMap)
+  const sortedStats = [...statsMap.values()]
     .filter(s => s.matches > 0)
     .sort((a, b) => b.wins - a.wins || b.points - a.points);
 
@@ -263,11 +207,15 @@ export const ReportsView: React.FC = () => {
 
                 {m.goals.length > 0 && (
                   <div className="text-[11px] text-slate-400 pt-1 flex flex-wrap gap-1.5">
-                    {m.goals.map(g => (
-                      <span key={g.id} className="bg-slate-950 px-2 py-0.5 rounded border border-slate-800">
-                        ⚽ {g.playerName || (g.team === 'A' ? m.teamA.name : m.teamB.name)} ({g.minute}')
-                      </span>
-                    ))}
+                    {m.goals.map(g => {
+                      const scorer = g.playerId ? players.get(g.playerId) : undefined;
+                      const teamName = g.team === 'A' ? m.teamA.name : m.teamB.name;
+                      return (
+                        <span key={g.id} className="bg-slate-950 px-2 py-0.5 rounded border border-slate-800">
+                          ⚽ {scorer?.name || teamName} ({g.minute}')
+                        </span>
+                      );
+                    })}
                   </div>
                 )}
               </div>

@@ -326,3 +326,66 @@ test('Result review waits for first-game penalties, then submits the edited next
   assert.ok(!render().some(n => n.props?.type === 'radio'));
   assert.equal(render().find(n => n.props?.type === 'submit').props.disabled, false);
 });
+
+test('All three reports use current player names and drop deleted player identities', () => {
+  const state = getInitialState();
+  const original = state.players.p1;
+  const deleted = state.players.p2;
+  state.matchHistory = [{
+    id: 'match-reports', dayId: 'day-reports', playedAt: '09:00', timestamp: 1, winner: 'DRAW',
+    teamA: { name: 'Time Azul', playerIds: [original.id], playerNames: [original.name], score: 1 },
+    teamB: { name: 'Time Vermelho', playerIds: [deleted.id], playerNames: [deleted.name], score: 1 },
+    goals: [
+      { id: 'goal-1', team: 'A', playerId: original.id, playerName: original.name, minute: 2, timestamp: 1 },
+      { id: 'goal-2', team: 'B', playerId: deleted.id, playerName: deleted.name, minute: 7, timestamp: 2 }
+    ]
+  }];
+
+  let tab = 'goals';
+  const jsx = (type: unknown, props: any) => ({ type, props });
+  const module = { exports: {} as { ReportsView: () => any } };
+  const requireMock = (id: string) => {
+    if (id === 'react') return { useState: () => [tab, (value: string) => { tab = value; }] };
+    if (id === 'react/jsx-runtime') return { jsx, jsxs: jsx };
+    if (id === 'lucide-react') return { BarChart3: 'Chart', Clock: 'Clock' };
+    if (id.includes('context/AppContext')) return { useApp: () => ({ state, historyLoading: false }) };
+    throw new Error(`Unexpected import ${id}`);
+  };
+  const source = ts.transpileModule(readFileSync('src/components/ReportsView.tsx', 'utf8'), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX }
+  }).outputText;
+  vm.runInNewContext(source, { exports: module.exports, require: requireMock });
+  const nodes = (element: any): any[] => !element || typeof element !== 'object' ? []
+    : Array.isArray(element) ? element.flatMap(nodes) : [element, ...nodes(element.props?.children)];
+  const content = (element: any): string => {
+    if (typeof element === 'string' || typeof element === 'number') return String(element);
+    if (Array.isArray(element)) return element.map(content).join('');
+    return element?.props ? content(element.props.children) : '';
+  };
+  const openTab = (label: string) => nodes(module.exports.ReportsView()).find(node =>
+    node.type === 'button' && content(node).includes(label)).props.onClick();
+
+  for (const label of ['Artilharia', 'Vitórias & Jogos', 'Histórico']) {
+    openTab(label);
+    const before = content(module.exports.ReportsView());
+    assert.ok(before.includes(original.name), label);
+    assert.ok(before.includes(deleted.name), label);
+  }
+
+  const updatedName = 'Lucas Atualizado';
+  state.players[original.id] = { ...original, name: updatedName };
+  delete state.players[deleted.id];
+  for (const label of ['Artilharia', 'Vitórias & Jogos', 'Histórico']) {
+    openTab(label);
+    const after = content(module.exports.ReportsView());
+    assert.ok(after.includes(updatedName));
+    assert.ok(!after.includes(original.name));
+    assert.ok(!after.includes(deleted.name));
+  }
+  const history = content(module.exports.ReportsView());
+  assert.ok(history.includes('Time Azul (1)'));
+  assert.ok(history.includes('(1) Time Vermelho'));
+  assert.ok(history.includes("Time Vermelho (7')"));
+  assert.equal(state.matchHistory[0].goals[0].playerName, original.name);
+  assert.equal(state.matchHistory[0].goals[1].playerName, deleted.name);
+});
