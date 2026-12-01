@@ -51,7 +51,7 @@ Em outra instalação sem essa configuração, o jogo continua público em um di
 - Tamanho dos times e limite de permanência só podem ser alterados antes do sorteio ou com o dia encerrado.
 - Um jogador em quadra deve ser substituído antes de retirar sua presença. Cadastros de jogadores presentes não podem ser excluídos.
 - Finalizar o dia salva a partida com atividade (gols, placar ou cronômetro utilizado). A próxima partida ainda intocada, criada automaticamente pelo rodízio, não gera um resultado vazio.
-- O relatório de presença inclui quem compareceu e depois foi embora.
+- O registro de presença arquivado ao finalizar o dia inclui quem compareceu e depois foi embora.
 - Substituídos e substitutos recebem participação. Quem troca de time recebe um único resultado, pelo time final. Partidas antigas não têm dados suficientes para reconstruir substituições anteriores à correção.
 
 ## Sincronização e históricos

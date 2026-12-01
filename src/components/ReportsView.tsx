@@ -1,14 +1,13 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { Trophy, BarChart3, Calendar, History, Medal, Clock } from 'lucide-react';
+import { BarChart3, Clock } from 'lucide-react';
 
 export const ReportsView: React.FC = () => {
   const { state, historyLoading } = useApp();
-  const [reportTab, setReportTab] = useState<'goals' | 'matches' | 'attendance' | 'history'>('goals');
+  const [reportTab, setReportTab] = useState<'goals' | 'matches' | 'history'>('goals');
 
   const players = state.players;
   const matchHistory = state.matchHistory;
-  const attendanceHistory = state.attendanceHistory;
 
   // 1. Goal Scorers calculation (Artilharia)
   const goalCounts: Record<string, { name: string; count: number }> = {};
@@ -106,24 +105,6 @@ export const ReportsView: React.FC = () => {
     .filter(s => s.matches > 0)
     .sort((a, b) => b.wins - a.wins || b.points - a.points);
 
-  // 3. Attendance Calculation
-  const attendanceCounts: Record<string, { name: string; presentCount: number }> = {};
-  attendanceHistory.forEach(rec => {
-    rec.presentPlayers.forEach(p => {
-      if (!attendanceCounts[p.id]) {
-        attendanceCounts[p.id] = {
-          name: players[p.id]?.name || p.name,
-          presentCount: 0
-        };
-      }
-      attendanceCounts[p.id].presentCount += 1;
-    });
-  });
-
-  const sortedAttendance = Object.entries(attendanceCounts)
-    .map(([id, data]) => ({ id, ...data }))
-    .sort((a, b) => b.presentCount - a.presentCount);
-
   const formatDuration = (totalSec?: number) => {
     if (totalSec === undefined || totalSec === null) return null;
     const mins = Math.floor(totalSec / 60);
@@ -144,10 +125,9 @@ export const ReportsView: React.FC = () => {
         {/* Tab Selector */}
         <div className="flex bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs overflow-x-auto gap-1">
           {[
-            { id: 'goals' as const, label: '⚽ Artilharia', icon: Medal },
-            { id: 'matches' as const, label: '🏆 Vitórias & Jogos', icon: Trophy },
-            { id: 'attendance' as const, label: '📅 Presenças', icon: Calendar },
-            { id: 'history' as const, label: '📜 Histórico', icon: History }
+            { id: 'goals' as const, label: '⚽ Artilharia' },
+            { id: 'matches' as const, label: '🏆 Vitórias & Jogos' },
+            { id: 'history' as const, label: '📜 Histórico' }
           ].map(t => (
             <button
               key={t.id}
@@ -240,31 +220,6 @@ export const ReportsView: React.FC = () => {
                   </div>
                 );
               })
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Tab: Attendance */}
-      {reportTab === 'attendance' && (
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-lg">
-          <div className="p-3.5 border-b border-slate-800 text-xs font-bold text-slate-400 uppercase tracking-wider flex justify-between">
-            <span>Jogador</span>
-            <span>Dias Presente</span>
-          </div>
-
-          <div className="divide-y divide-slate-800/60 max-h-[500px] overflow-y-auto">
-            {sortedAttendance.length === 0 ? (
-              <div className="p-8 text-center text-slate-500 text-xs">
-                Nenhum registro histórico de dia encerrado.
-              </div>
-            ) : (
-              sortedAttendance.map(a => (
-                <div key={a.id} className="p-3 flex items-center justify-between text-xs sm:text-sm">
-                  <span className="font-semibold text-white">{a.name}</span>
-                  <span className="font-mono text-emerald-400 font-bold">{a.presentCount} dia(s)</span>
-                </div>
-              ))
             )}
           </div>
         </div>
