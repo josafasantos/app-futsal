@@ -46,7 +46,7 @@ Em outra instalação sem essa configuração, o jogo continua público em um di
 - O vencedor permanece até o limite configurado de dois ou três jogos consecutivos; quem sai volta ao fim da fila.
 - Só o empate na primeira partida do dia pede o vencedor dos pênaltis para decidir quem fica. O placar e as estatísticas registram o empate no tempo normal.
 - Nos empates seguintes, quem completou dois jogos consecutivos sai. Quem jogou menos permanece.
-- A confirmação do resultado mostra os próximos times e permite trocar os jogadores que entram da fila. Azul fica à esquerda e vermelho à direita.
+- A confirmação do resultado permite editar a próxima escalação dos dois times, inclusive de quem permanece. Dá para trocar jogadores entre os times ou com a fila. Azul fica à esquerda e vermelho à direita.
 - Jogadores que ainda não entraram em quadra têm prioridade na chegada. Adiar a vez os envia ao fim da fila.
 - Tamanho dos times e limite de permanência só podem ser alterados antes do sorteio ou com o dia encerrado.
 - Um jogador em quadra deve ser substituído antes de retirar sua presença. Cadastros de jogadores presentes não podem ser excluídos.

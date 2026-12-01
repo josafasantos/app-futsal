@@ -311,11 +311,15 @@ test('Result review waits for first-game penalties, then submits the edited next
   assert.deepEqual(Array.from(preview.filter(n => n.type === 'section' && n.props['aria-label']), n => n.props['aria-label']),
     ['Time Azul', 'Time Vermelho']);
   const firstBlue = preview.find(n => n.props?.['aria-label'] === 'Time Azul, jogador 1');
-  const replacement = nodes(firstBlue).filter(n => n.type === 'option').at(-1).props.value;
-  firstBlue.props.onChange({ target: { value: replacement } });
+  const plan = domain.planNextMatch(state, 'B')!;
+  const reserve = plan.pool.find(id => !plan.blue.playerIds.includes(id) && !red.includes(id))!;
+  firstBlue.props.onChange({ target: { value: red[0] } });
+  assert.equal(render().find(n => n.props?.['aria-label'] === 'Time Vermelho, jogador 1').props.value, plan.blue.playerIds[0]);
+  render().find(n => n.props?.['aria-label'] === 'Time Vermelho, jogador 2').props.onChange({ target: { value: reserve } });
   render().find(n => n.type === 'form').props.onSubmit({ preventDefault() {} });
-  assert.equal(confirmed?.currentMatch?.teamA.playerIds[0], replacement);
-  assert.deepEqual(Array.from(confirmed?.currentMatch?.teamB.playerIds ?? []), red);
+  assert.equal(confirmed?.currentMatch?.teamA.playerIds[0], red[0]);
+  assert.deepEqual(Array.from(confirmed?.currentMatch?.teamB.playerIds ?? []), [plan.blue.playerIds[0], reserve, ...red.slice(2)]);
+  assert.equal(confirmed?.queue.at(-1), red[1]);
 
   state = confirmed!;
   hooks.length = 0;

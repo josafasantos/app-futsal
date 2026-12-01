@@ -223,16 +223,16 @@ export function planNextMatch(state: AppState, penaltyWinner?: 'A' | 'B') {
     ...(!blueStays ? [blueTeam] : []),
     ...(!redStays ? [redTeam] : [])
   ].sort((a, b) => b.consecutiveMatches - a.consecutiveMatches);
-  const pool = [...state.queue, ...exiting.flatMap(team => team.playerIds)];
-  const bluePlayers = blueStays ? blueTeam.playerIds : pool.slice(0, teamSize);
+  const rotationQueue = [...state.queue, ...exiting.flatMap(team => team.playerIds)];
+  const bluePlayers = blueStays ? blueTeam.playerIds : rotationQueue.slice(0, teamSize);
   const redStart = blueStays ? 0 : teamSize;
-  const redPlayers = redStays ? redTeam.playerIds : pool.slice(redStart, redStart + teamSize);
+  const redPlayers = redStays ? redTeam.playerIds : rotationQueue.slice(redStart, redStart + teamSize);
 
   return {
     matchId: match.id,
     penalty,
     score: [blueTeam.score, redTeam.score],
-    pool,
+    pool: [...rotationQueue, ...(blueStays ? bluePlayers : []), ...(redStays ? redPlayers : [])],
     blue: { playerIds: bluePlayers, stays: blueStays, consecutiveMatches: blueStays ? blueTeam.consecutiveMatches + 1 : 0 },
     red: { playerIds: redPlayers, stays: redStays, consecutiveMatches: redStays ? redTeam.consecutiveMatches + 1 : 0 }
   };
@@ -259,16 +259,14 @@ export function finishCurrentMatch(
 
   const bluePlayers = selection?.blue ?? plan.blue.playerIds;
   const redPlayers = selection?.red ?? plan.red.playerIds;
-  const incoming = [...(plan.blue.stays ? [] : bluePlayers), ...(plan.red.stays ? [] : redPlayers)];
+  const players = [...bluePlayers, ...redPlayers];
+  const chosen = new Set(players);
   if (selection && (
     bluePlayers.length !== plan.blue.playerIds.length || redPlayers.length !== plan.red.playerIds.length ||
-    (plan.blue.stays && !plan.blue.playerIds.every((id, index) => id === bluePlayers[index])) ||
-    (plan.red.stays && !plan.red.playerIds.every((id, index) => id === redPlayers[index])) ||
-    new Set(incoming).size !== incoming.length || incoming.some(id => !plan.pool.includes(id))
+    chosen.size !== players.length || players.some(id => !plan.pool.includes(id))
   )) {
     throw new Error('A próxima escalação contém jogadores repetidos ou indisponíveis. Confira a fila.');
   }
-  const chosen = new Set(incoming);
 
   let winner: 'A' | 'B' | 'DRAW';
   if (match.teamA.score > match.teamB.score) {

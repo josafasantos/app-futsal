@@ -392,21 +392,44 @@ test('The reviewed lineup is saved without affecting the archived game or losing
   const match = state.currentMatch!;
   match.teamB.score = 2;
   const plan = planNextMatch(state)!;
-  const replacement = plan.pool.at(-1)!;
+  const replacement = plan.pool.find(id => !plan.blue.playerIds.includes(id) && !plan.red.playerIds.includes(id))!;
   const blue = [replacement, ...plan.blue.playerIds.slice(1)];
   const selection = { plan, blue, red: plan.red.playerIds };
   const saved = finishCurrentMatch(state, undefined, selection);
 
   assert.deepEqual(saved.currentMatch!.teamA.playerIds, blue);
   assert.deepEqual(saved.currentMatch!.teamB.playerIds, match.teamB.playerIds);
-  assert.deepEqual(saved.queue, plan.pool.filter(id => !blue.includes(id)));
+  assert.deepEqual(saved.queue, plan.pool.filter(id => !blue.includes(id) && !selection.red.includes(id)));
   assert.deepEqual(saved.matchHistory[0].teamA.playerIds, match.teamA.playerIds);
   assert.equal(saved.matchHistory[0].teamB.score, 2);
   assert.throws(() => finishCurrentMatch({ ...state, queue: state.queue.slice(1) }, undefined, selection), /placar ou a fila mudou/);
   assert.throws(() => finishCurrentMatch({ ...state, currentMatch: { ...match, teamB: { ...match.teamB, score: 3 } } },
     undefined, selection), /placar ou a fila mudou/);
   assert.throws(() => finishCurrentMatch(state, undefined, { ...selection, blue: [blue[1], ...blue.slice(1)] }), /repetidos/);
-  assert.throws(() => finishCurrentMatch(state, undefined, { ...selection, red: [...blue] }), /indisponíveis/);
+  assert.throws(() => finishCurrentMatch(state, undefined, { ...selection, red: [blue[0], ...selection.red.slice(1)] }), /repetidos/);
+  assert.throws(() => finishCurrentMatch(state, undefined, { ...selection, red: ['absent', ...selection.red.slice(1)] }), /indisponíveis/);
+});
+
+test('Both lineups remain editable after a draw where both teams stay', () => {
+  const state = activeDay(12);
+  const match = state.currentMatch!;
+  match.isFirstMatch = false;
+  const plan = planNextMatch(state)!;
+  assert.ok(plan.blue.stays && plan.red.stays);
+
+  const [blueSwap, blueOut, ...blueRest] = plan.blue.playerIds;
+  const [redSwap, redOut, ...redRest] = plan.red.playerIds;
+  const blue = [redSwap, state.queue[0], ...blueRest];
+  const red = [blueSwap, state.queue[1], ...redRest];
+  const saved = finishCurrentMatch(state, undefined, { plan, blue, red });
+
+  assert.deepEqual(saved.currentMatch!.teamA.playerIds, blue);
+  assert.deepEqual(saved.currentMatch!.teamB.playerIds, red);
+  assert.equal(saved.currentMatch!.teamA.consecutiveMatches, 1);
+  assert.equal(saved.currentMatch!.teamB.consecutiveMatches, 1);
+  assert.deepEqual(saved.queue, [blueOut, redOut]);
+  assert.deepEqual(saved.matchHistory[0].teamA.playerIds, match.teamA.playerIds);
+  assert.deepEqual(saved.matchHistory[0].teamB.playerIds, match.teamB.playerIds);
 });
 
 test('Substitutions: active court player replaced by 1st in queue', () => {

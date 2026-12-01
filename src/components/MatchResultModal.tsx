@@ -32,11 +32,10 @@ export function MatchResultModal({ onClose }: { onClose: () => void }) {
   const redScore = (sides.red === 'A' ? match.teamA : match.teamB).score;
 
   const changePlayer = (color: 'blue' | 'red', index: number, playerId: string) => {
-    if (!plan || !lineups) return;
+    if (!lineups) return;
     const next = { planKey, blue: [...lineups.blue], red: [...lineups.red] };
     const outgoing = next[color][index];
     for (const team of teams) {
-      if (plan[team.color].stays) continue;
       const previousIndex = next[team.color].indexOf(playerId);
       if (previousIndex >= 0) next[team.color][previousIndex] = outgoing;
     }
@@ -91,17 +90,13 @@ export function MatchResultModal({ onClose }: { onClose: () => void }) {
               {draft && draft.planKey !== planKey && (
                 <p role="status" className="text-xs text-amber-300">O placar, a fila ou a escalação mudou. Confira a nova sugestão.</p>
               )}
-              {(!plan.blue.stays || !plan.red.stays) && (
-                <p className="text-xs text-slate-400">Toque em um nome para trocar o jogador.</p>
-              )}
+              <p className="text-xs text-slate-400">Toque em um nome para trocar com alguém da fila ou da escalação.</p>
               <div className="grid grid-cols-2 items-start gap-2">
                 {teams.map(team => (
                   <section key={team.color} aria-label={team.name} className={`min-w-0 space-y-1.5 rounded-xl border bg-slate-950/70 p-2 ${team.border}`}>
                     <h4 className={`text-xs font-bold ${team.text}`}>{team.name}</h4>
                     <p className="text-[11px] text-slate-400">{plan[team.color].stays ? 'Permanece' : 'Entra da fila'}</p>
-                    {lineups[team.color].map((id, index) => plan[team.color].stays ? (
-                      <div key={id} className="min-h-8 break-words rounded-lg bg-slate-800/60 px-2 py-1.5 text-xs">{state.players[id]?.name || id}</div>
-                    ) : (
+                    {lineups[team.color].map((id, index) => (
                       <select key={index} value={id} onChange={event => changePlayer(team.color, index, event.target.value)}
                         aria-label={`${team.name}, jogador ${index + 1}`}
                         className="block min-h-8 w-full min-w-0 rounded-lg border border-slate-700 bg-slate-800 px-1 py-1 text-xs text-white">

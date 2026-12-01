@@ -186,15 +186,17 @@ test('Confirming an edited lineup archives the result and refuses an outdated re
 
   const reloaded = readAppState((await getDoc(ref)).data());
   const plan = planNextMatch(reloaded)!;
-  const blue = [plan.pool.at(-1)!, ...plan.blue.playerIds.slice(1)];
+  const reserve = plan.pool.find(id => !plan.blue.playerIds.includes(id) && !plan.red.playerIds.includes(id))!;
+  const red = [reserve, ...plan.red.playerIds.slice(1)];
   await assertSucceeds(commitPelada(reloaded, prev => finishCurrentMatch(prev, undefined, {
-    plan, blue, red: plan.red.playerIds
+    plan, blue: plan.blue.playerIds, red
   }), { matchId: reloaded.currentMatch!.id }, guest));
   const saved = readAppState((await getDoc(ref)).data());
-  assert.deepEqual(saved.currentMatch!.teamA.playerIds, blue);
-  assert.deepEqual(saved.currentMatch!.teamB.playerIds, before.currentMatch!.teamB.playerIds);
+  assert.deepEqual(saved.currentMatch!.teamA.playerIds, plan.blue.playerIds);
+  assert.deepEqual(saved.currentMatch!.teamB.playerIds, red);
   assert.equal(saved.currentMatch!.isFirstMatch, false);
-  assert.deepEqual(saved.queue, plan.pool.filter(id => !blue.includes(id)));
+  assert.deepEqual(saved.queue, plan.pool.filter(id => !plan.blue.playerIds.includes(id) && !red.includes(id)));
+  assert.equal(saved.queue.at(-1), before.currentMatch!.teamB.playerIds[0]);
   assert.equal((await getDocs(collection(admin, 'peladas', 'current', 'history'))).size, 1);
 });
 
