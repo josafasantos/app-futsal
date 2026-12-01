@@ -1,14 +1,88 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Apenas os documentos da pelada são acessíveis
-    match /peladas/{docId} {
-      allow read: if true;
-      allow write: if request.resource.data.keys().hasAll(['dayActive', 'players', 'settings'])
-                   && request.resource.data.settings.teamSize is number;
+    function admin() {
+      return request.auth != null &&
+        get(/databases/$(database)/documents/accessControl/admin).data.uid == request.auth.uid;
     }
-
-    // Bloqueia qualquer outra rota ou coleção
+    function validTeam(t) {
+      return t is map && t.name is string && t.name.size() <= 120 &&
+        t.playerIds is list && t.playerIds.size() <= 6 &&
+        t.playerIds.toSet().size() == t.playerIds.size() &&
+        t.score is int && t.score >= 0 && t.score <= 999 &&
+        t.consecutiveMatches is int && t.consecutiveMatches >= 0 && t.consecutiveMatches <= 3 &&
+        t.get('participantIds', []) is list && t.get('participantIds', []).size() <= 200;
+    }
+    function validMatch(m) {
+      return m == null || (m is map && m.id is string && validTeam(m.teamA) && validTeam(m.teamB) &&
+        m.get('hasStarted', false) is bool &&
+        m.get('isFirstMatch', false) is bool &&
+        m.teamA.playerIds.toSet().intersection(m.teamB.playerIds.toSet()).size() == 0 &&
+        m.goals is list && m.goals.size() <= 999 && m.timer is map &&
+        m.timer.accumulatedSeconds is int && m.timer.accumulatedSeconds >= 0 &&
+        m.timer.isRunning is bool &&
+        (m.timer.isRunning ? m.timer.lastStartedAt is number : m.timer.lastStartedAt == null));
+    }
+    function validState(d) {
+      return d.keys().hasAll(['dayActive', 'dayId', 'players', 'settings', 'preparedConfirmed', 'dayConfirmed',
+          'presentPlayers', 'queue', 'hasPlayedToday', 'currentMatch', 'matchHistory', 'attendanceHistory', 'rules']) &&
+        d.keys().hasOnly(['dayActive', 'dayId', 'players', 'settings', 'preparedConfirmed', 'dayConfirmed',
+          'presentPlayers', 'dayAttendees', 'queue', 'hasPlayedToday', 'currentMatch', 'matchHistory',
+          'attendanceHistory', 'rules', 'historyEpoch']) &&
+        d.dayActive is bool && (d.dayActive ? d.dayId is string : d.dayId == null) &&
+        d.players is map && d.players.size() <= 200 && d.settings is map &&
+        d.settings.keys().hasOnly(['teamSize', 'matchDurationMinutes', 'maxConsecutiveMatches', 'maxConfirmed']) &&
+        d.settings.teamSize in [4, 5, 6] && d.settings.maxConsecutiveMatches in [2, 3] &&
+        d.settings.matchDurationMinutes is int && d.settings.matchDurationMinutes >= 5 && d.settings.matchDurationMinutes <= 20 &&
+        d.settings.maxConfirmed is int && d.settings.maxConfirmed >= 1 && d.settings.maxConfirmed <= 200 &&
+        d.preparedConfirmed is map && d.dayConfirmed is map &&
+        d.presentPlayers is list && d.presentPlayers.size() <= 200 &&
+        d.get('dayAttendees', []) is list && d.get('dayAttendees', []).size() <= 200 &&
+        d.queue is list && d.queue.size() <= 200 && d.queue.toSet().size() == d.queue.size() &&
+        d.hasPlayedToday is list && d.hasPlayedToday.size() <= 200 &&
+        d.matchHistory is list && d.attendanceHistory is list &&
+        d.rules is string && d.rules.size() <= 10000 && d.get('historyEpoch', 'legacy') is string &&
+        validMatch(d.currentMatch) && (d.currentMatch == null ||
+          (d.dayActive && d.queue.toSet().intersection(d.currentMatch.teamA.playerIds.toSet()).size() == 0 &&
+            d.queue.toSet().intersection(d.currentMatch.teamB.playerIds.toSet()).size() == 0));
+    }
+    match /accessControl/admin {
+      allow get: if request.auth != null;
+      allow list, write: if false;
+    }
+    match /peladas/current {
+      allow read: if true;
+      allow create: if admin() && validState(request.resource.data);
+      allow update: if validState(request.resource.data) && (admin() ||
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'preparedConfirmed', 'dayConfirmed', 'presentPlayers', 'dayAttendees', 'queue', 'hasPlayedToday', 'currentMatch'
+        ]));
+      allow delete: if false;
+      match /history/{recordId} {
+        function currentState() { return get(/databases/$(database)/documents/peladas/current).data; }
+        function afterState() { return getAfter(/databases/$(database)/documents/peladas/current).data; }
+        function publicMatchRecord() {
+          let d = request.resource.data;
+          let before = currentState();
+          let after = afterState();
+          return d.keys().hasOnly(['epoch', 'kind', 'record']) && d.kind == 'match' &&
+            d.epoch == before.get('historyEpoch', 'legacy') && before.currentMatch != null &&
+            before.dayActive && after.dayId == before.dayId &&
+            (after.currentMatch == null || after.currentMatch.id != before.currentMatch.id) &&
+            d.record is map && d.record.id == before.currentMatch.id && d.record.dayId == before.dayId &&
+            d.record.teamA.score == before.currentMatch.teamA.score && d.record.teamB.score == before.currentMatch.teamB.score &&
+            d.record.goals == before.currentMatch.goals && d.record.timestamp is number &&
+            d.record.playedAt is string && d.record.durationSeconds is int &&
+            d.record.teamA.playerIds is list && d.record.teamB.playerIds is list &&
+            d.record.teamA.playerNames is list && d.record.teamB.playerNames is list &&
+            d.record.teamA.name is string && d.record.teamB.name is string &&
+            d.record.winner in ['A', 'B', 'DRAW'];
+        }
+        allow read: if admin() || resource.data.epoch == currentState().get('historyEpoch', 'legacy');
+        allow create: if admin() || publicMatchRecord();
+        allow update, delete: if admin();
+      }
+    }
     match /{document=**} {
       allow read, write: if false;
     }

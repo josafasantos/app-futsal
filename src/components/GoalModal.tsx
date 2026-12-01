@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { X, HelpCircle } from 'lucide-react';
+import { getCourtSides } from '../utils/domain';
 
 interface GoalModalProps {
   team: 'A' | 'B';
@@ -22,7 +23,7 @@ export const GoalModal: React.FC<GoalModalProps> = ({ team, onClose }) => {
   if (!match) return null;
 
   const targetTeam = team === 'A' ? match.teamA : match.teamB;
-  const isRed = targetTeam.name.toLowerCase().includes('vermelh') || (team === 'B' && !targetTeam.name.toLowerCase().includes('azul'));
+  const isRed = team === getCourtSides(match).red;
 
   const handleSelectPlayer = (playerId?: string) => {
     addGoal(team, playerId);
@@ -37,14 +38,14 @@ export const GoalModal: React.FC<GoalModalProps> = ({ team, onClose }) => {
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 flex overflow-y-auto overscroll-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden bg-black/75 backdrop-blur-sm px-3 pt-[calc(.75rem+env(safe-area-inset-top,0px))] pb-[calc(.75rem+env(safe-area-inset-bottom,0px))] animate-in fade-in duration-150"
     >
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-sm overflow-hidden shadow-2xl">
-        <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+      <div className="m-auto w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl">
+        <div className="px-4 py-2.5 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <span className={`w-3.5 h-3.5 rounded-full ${isRed ? 'bg-rose-500 shadow-sm shadow-rose-500/50' : 'bg-blue-500 shadow-sm shadow-blue-500/50'}`} />
             <h2 id="goal-modal-title" className="font-bold text-white text-base">
-              Gol do <span className={isRed ? 'text-rose-400' : 'text-blue-400'}>{targetTeam.name}</span>
+              Gol do <span className={isRed ? 'text-rose-400' : 'text-blue-400'}>{isRed ? 'Time Vermelho' : 'Time Azul'}</span>
             </h2>
           </div>
           <button
@@ -56,39 +57,32 @@ export const GoalModal: React.FC<GoalModalProps> = ({ team, onClose }) => {
           </button>
         </div>
 
-        <div className="p-4 space-y-3">
+        <div className="p-3 sm:p-4 space-y-2">
           <p className="text-xs text-slate-400">
             Quem marcou o gol? (Opcional — contabiliza para o ranking de artilharia)
           </p>
 
-          <div className="space-y-1.5 max-h-60 overflow-y-auto">
+          <div className="space-y-1.5">
             {targetTeam.playerIds.map(id => {
               const player = state.players[id];
               return (
                 <button
                   key={id}
                   onClick={() => handleSelectPlayer(id)}
-                  className={`w-full text-left px-3.5 py-2.5 rounded-xl bg-slate-800/70 border border-slate-700/60 text-slate-200 font-medium text-sm flex items-center justify-between transition-colors group ${
+                  className={`min-h-10 w-full text-left px-3 py-2 rounded-xl bg-slate-800/70 border border-slate-700/60 text-slate-200 font-medium text-sm flex items-center gap-2 transition-colors group ${
                     isRed
                       ? 'hover:bg-rose-950/60 hover:border-rose-700/60 hover:text-rose-200'
                       : 'hover:bg-blue-950/60 hover:border-blue-700/60 hover:text-blue-200'
                   }`}
                 >
-                  <div className="flex items-center gap-2">
-                    <span className={`w-6 h-6 rounded-lg bg-slate-700 flex items-center justify-center text-xs font-bold text-white ${
-                      isRed ? 'group-hover:bg-rose-800' : 'group-hover:bg-blue-800'
-                    }`}>
-                      ⚽
-                    </span>
-                    <span>{player?.name || id}</span>
-                    {player?.nickname && (
-                      <span className="text-xs text-slate-400">({player.nickname})</span>
-                    )}
-                  </div>
-                  <span className={`text-xs font-semibold opacity-0 group-hover:opacity-100 transition-opacity ${
-                    isRed ? 'text-rose-400' : 'text-blue-400'
+                  <span aria-hidden="true" className={`size-6 shrink-0 rounded-lg bg-slate-700 flex items-center justify-center text-xs font-bold text-white ${
+                    isRed ? 'group-hover:bg-rose-800' : 'group-hover:bg-blue-800'
                   }`}>
-                    Confirmar
+                    ⚽
+                  </span>
+                  <span className="min-w-0 wrap-break-word">
+                    {player?.name || id}
+                    {player?.nickname && <span className="ml-1 text-xs text-slate-400">({player.nickname})</span>}
                   </span>
                 </button>
               );
@@ -99,7 +93,7 @@ export const GoalModal: React.FC<GoalModalProps> = ({ team, onClose }) => {
             onClick={() => handleSelectPlayer(undefined)}
             className="w-full mt-2 py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700/80 border border-slate-700 text-slate-300 text-xs font-medium flex items-center justify-center gap-2 transition-colors"
           >
-            <HelpCircle size={15} />
+            <HelpCircle size={15} className="shrink-0" />
             <span>Gol Anônimo / Contra (apenas somar placar)</span>
           </button>
         </div>

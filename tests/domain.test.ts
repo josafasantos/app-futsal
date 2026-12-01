@@ -5,10 +5,38 @@ import {
   insertIntoQueueWithPriority,
   startInitialMatch,
   finishCurrentMatch,
+  planNextMatch,
+  requiresPenaltyDecision,
   substituteCourtPlayer,
+  getCourtSides,
   swapPlayersBetweenTeams,
-  movePlayerToEndOfQueue
+  movePlayerToEndOfQueue,
+  endPlayingDay,
+  removePlayerPresence,
+  playersInAlphabeticalOrder
 } from '../src/utils/domain.ts';
+
+test('Presence list sorts by name even after Firestore reorders the map after check-in', () => {
+  const state = getInitialState();
+  const originalKeys = Object.keys(state.players);
+  const receivedPlayers = Object.fromEntries(Object.entries(state.players).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+  assert.notDeepEqual(Object.keys(receivedPlayers), originalKeys, 'Reproduce the map-order change');
+  const before = playersInAlphabeticalOrder(state.players).map(p => p.id);
+  const after = playersInAlphabeticalOrder(receivedPlayers).map(p => p.id);
+  assert.deepEqual(after, before);
+  assert.equal(before[0], 'p14', 'André must appear under A');
+  assert.deepEqual(Object.keys(state.players), originalKeys, 'Sorting must not mutate the stored map');
+  state.presentPlayers = [{ id: 'p2', name: state.players.p2.name, arrivedAt: Date.now() }];
+  assert.deepEqual(playersInAlphabeticalOrder(state.players).map(p => p.id), before);
+});
+
+test('Presence order treats names with different case and accents as equal and breaks ties by ID', () => {
+  const players = getInitialState().players;
+  const a = { ...players.p1, name: 'Éric' };
+  const b = { ...players.p2, name: 'eric' };
+  assert.deepEqual(playersInAlphabeticalOrder({ p2: b, p1: a }).map(p => p.id), ['p1', 'p2']);
+  assert.deepEqual(playersInAlphabeticalOrder({ p1: a, p2: b }).map(p => p.id), ['p1', 'p2']);
+});
 
 test('Queue Priority: new arrival who hasn\'t played enters before players who already played', () => {
   const hasPlayed = ['p1', 'p2'];
@@ -26,6 +54,146 @@ test('Queue Priority: new arrival who hasn\'t played enters before players who a
   // p5 HAS played today -> goes straight to the end
   const queueWithP5 = insertIntoQueueWithPriority(updatedQueue, 'p5', [...hasPlayed, 'p5']);
   assert.deepEqual(queueWithP5, ['p3', 'p4', 'p1', 'p2', 'p5']);
+});
+
+function activeDay(count = 15) {
+  const state = getInitialState();
+  state.dayActive = true;
+  state.dayId = 'day-audit';
+  state.presentPlayers = Array.from({ length: count }, (_, i) => ({ id: `p${i + 1}`, name: `Player ${i + 1}`, arrivedAt: i + 1 }));
+  state.dayAttendees = [...state.presentPlayers];
+  return startInitialMatch(state);
+}
+
+test('Court player cannot leave presence and re-enter the queue', () => {
+  const state = activeDay();
+  const id = state.currentMatch!.teamA.playerIds[0];
+  assert.throws(() => removePlayerPresence(state, id), /Substitua/);
+  assert.ok(!state.queue.includes(id));
+  assert.ok(state.presentPlayers.some(p => p.id === id));
+});
+
+test('End day saves an active game, including its score and attendance', () => {
+  const state = activeDay();
+  state.currentMatch!.teamA.score = 2;
+  const ended = endPlayingDay(state);
+  assert.equal(ended.currentMatch, null);
+  assert.equal(ended.dayActive, false);
+  assert.equal(ended.matchHistory.length, 1);
+  assert.equal(ended.matchHistory[0].teamA.score, 2);
+  assert.equal(ended.attendanceHistory[0].presentPlayers.length, 15);
+  assert.equal(endPlayingDay(ended), ended);
+});
+
+test('End day saves a timed 0-0 game but skips the untouched next fixture', () => {
+  let state = activeDay();
+  state.currentMatch!.timer.accumulatedSeconds = 60;
+  assert.equal(endPlayingDay(state).matchHistory.length, 1);
+  state.currentMatch!.teamA.score = 1;
+  state = finishCurrentMatch(state);
+  assert.equal(endPlayingDay(state).matchHistory.length, 1);
+});
+
+test('A player who leaves the queue still receives attendance for the day', () => {
+  const state = activeDay();
+  const id = state.queue[0];
+  const removed = removePlayerPresence(state, id);
+  assert.ok(!removed.presentPlayers.some(p => p.id === id));
+  assert.ok(endPlayingDay(removed).attendanceHistory[0].presentPlayers.some(p => p.id === id));
+});
+
+test('Substituted player and substitute both receive one match', () => {
+  let state = activeDay();
+  state.currentMatch!.timer = { accumulatedSeconds: 0, isRunning: true, lastStartedAt: Date.now() };
+  const outgoing = state.currentMatch!.teamA.playerIds[0];
+  const incoming = state.queue[0];
+  const sub = substituteCourtPlayer(state.currentMatch!, state.queue, outgoing, state.hasPlayedToday);
+  state = { ...state, currentMatch: sub.updatedMatch, queue: sub.updatedQueue, hasPlayedToday: sub.updatedHasPlayed };
+  state.currentMatch!.teamA.score = 1;
+  const result = finishCurrentMatch(state).matchHistory[0];
+  assert.ok(result.teamA.playerIds.includes(outgoing));
+  assert.ok(result.teamA.playerIds.includes(incoming));
+  assert.equal(new Set([...result.teamA.playerIds, ...result.teamB.playerIds]).size, 11);
+});
+
+test('Team swaps assign one result per player, using final team', () => {
+  const state = activeDay();
+  const a = state.currentMatch!.teamA.playerIds[0];
+  const b = state.currentMatch!.teamB.playerIds[0];
+  state.currentMatch = swapPlayersBetweenTeams(state.currentMatch!, a, b);
+  state.currentMatch.teamA.score = 1;
+  const result = finishCurrentMatch(state).matchHistory[0];
+  assert.ok(result.teamA.playerIds.includes(b));
+  assert.ok(!result.teamA.playerIds.includes(a));
+  assert.ok(result.teamB.playerIds.includes(a));
+  assert.equal(new Set([...result.teamA.playerIds, ...result.teamB.playerIds]).size, 10);
+});
+
+test('Invalid substitution does not consume the queue', () => {
+  const state = activeDay();
+  const sub = substituteCourtPlayer(state.currentMatch!, state.queue, 'missing', state.hasPlayedToday);
+  assert.deepEqual(sub.updatedQueue, state.queue);
+  assert.deepEqual(sub.updatedMatch, state.currentMatch);
+});
+
+test('The red winner stays on the right throughout rotation, with its own lineup', () => {
+  const state = activeDay(15);
+  const redRoster = state.currentMatch!.teamB.playerIds;
+  state.currentMatch!.teamB.score = 1;
+  const next = finishCurrentMatch(state).currentMatch!;
+  assert.deepEqual(getCourtSides(state.currentMatch!), { blue: 'A', red: 'B' });
+  assert.deepEqual(getCourtSides(next), { blue: 'A', red: 'B' });
+  assert.deepEqual(next.teamB.playerIds, redRoster);
+  assert.equal(next.teamB.consecutiveMatches, 1);
+
+  const legacyMatch = { ...state.currentMatch!, teamA: state.currentMatch!.teamB, teamB: state.currentMatch!.teamA };
+  const legacyNext = finishCurrentMatch({ ...state, currentMatch: legacyMatch }).currentMatch!;
+  assert.deepEqual(getCourtSides(legacyNext), { blue: 'A', red: 'B' });
+  assert.deepEqual(legacyNext.teamB.playerIds, redRoster);
+});
+
+test('Choosing a player farther down the queue preserves the order of the other players', () => {
+  const state = activeDay(15);
+  const match = state.currentMatch!;
+  const outgoing = match.teamB.playerIds[0];
+  const incoming = state.queue[2];
+  const result = substituteCourtPlayer(match, state.queue, outgoing, state.hasPlayedToday, incoming);
+  assert.equal(result.updatedMatch.teamB.playerIds[0], incoming);
+  assert.deepEqual(result.updatedMatch.teamA.playerIds, match.teamA.playerIds);
+  assert.deepEqual(result.updatedQueue, [...state.queue.slice(0, 2), ...state.queue.slice(3), outgoing]);
+  assert.ok(!result.updatedHasPlayed.includes(incoming));
+  const stale = substituteCourtPlayer(match, state.queue.filter(id => id !== incoming), outgoing, state.hasPlayedToday, incoming);
+  assert.equal(stale.updatedMatch, match);
+});
+
+test('A swapped player who later leaves the court keeps the result of the last team', () => {
+  const state = activeDay();
+  state.currentMatch!.timer.accumulatedSeconds = 60;
+  const a = state.currentMatch!.teamA.playerIds[0];
+  const b = state.currentMatch!.teamB.playerIds[0];
+  state.currentMatch = swapPlayersBetweenTeams(state.currentMatch!, a, b);
+  const sub = substituteCourtPlayer(state.currentMatch, state.queue, a, state.hasPlayedToday);
+  state.currentMatch = sub.updatedMatch;
+  state.queue = sub.updatedQueue;
+  state.currentMatch.teamB.score = 1;
+  const result = finishCurrentMatch(state).matchHistory[0];
+  assert.ok(result.teamB.playerIds.includes(a));
+  assert.ok(!result.teamA.playerIds.includes(a));
+});
+
+test('Three-game limit keeps the winner until its third game', () => {
+  let state = activeDay(20);
+  state.settings.maxConsecutiveMatches = 3;
+  const original = state.currentMatch!.teamA.playerIds;
+  for (let i = 0; i < 2; i++) {
+    state.currentMatch!.teamA.score = 1;
+    state = finishCurrentMatch(state);
+    assert.deepEqual(state.currentMatch!.teamA.playerIds, original);
+    assert.equal(state.currentMatch!.teamA.consecutiveMatches, i + 1);
+  }
+  state.currentMatch!.teamA.score = 1;
+  state = finishCurrentMatch(state);
+  assert.ok(original.every(id => state.queue.includes(id)));
 });
 
 test('Initial Match: draws 2 teams of size 5 when 10+ present, remainder to queue', () => {
@@ -46,7 +214,7 @@ test('Initial Match: draws 2 teams of size 5 when 10+ present, remainder to queu
   assert.equal(nextState.currentMatch.teamA.playerIds.length, 5);
   assert.equal(nextState.currentMatch.teamB.playerIds.length, 5);
   assert.equal(nextState.queue.length, 2);
-  assert.equal(nextState.hasPlayedToday.length, 10);
+  assert.deepEqual(nextState.hasPlayedToday, []);
 });
 
 test('Rotation: Winner stays for 2nd match, loser exits to end of queue', () => {
@@ -132,7 +300,7 @@ test('Draw handling: team with 2 matches exits; team on 1st match stays', () => 
   state.dayActive = true;
   state.dayId = 'day-1';
   state.settings.teamSize = 5;
-  state.settings.maxConsecutiveMatches = 2;
+  state.settings.maxConsecutiveMatches = 3;
 
   state.presentPlayers = Array.from({ length: 15 }, (_, i) => ({
     id: `p${i + 1}`,
@@ -160,8 +328,9 @@ test('Draw handling: team with 2 matches exits; team on 1st match stays', () => 
   state = finishCurrentMatch(state);
 
   assert.ok(state.currentMatch);
-  assert.deepEqual(state.currentMatch.teamA.playerIds, teamBChallengerIds);
-  assert.equal(state.currentMatch.teamA.consecutiveMatches, 1);
+  assert.deepEqual(state.currentMatch.teamB.playerIds, teamBChallengerIds);
+  assert.equal(state.currentMatch.teamB.consecutiveMatches, 1);
+  assert.equal(state.matchHistory[0].winner, 'DRAW');
 });
 
 test('First match draw: winner decided by penalties', () => {
@@ -189,8 +358,55 @@ test('First match draw: winner decided by penalties', () => {
 
   // Team B stays with 1 consecutive match; Team A went to queue
   assert.ok(state.currentMatch);
-  assert.deepEqual(state.currentMatch.teamA.playerIds, teamBPlayers);
-  assert.equal(state.currentMatch.teamA.consecutiveMatches, 1);
+  assert.deepEqual(state.currentMatch.teamB.playerIds, teamBPlayers);
+  assert.equal(state.currentMatch.teamB.consecutiveMatches, 1);
+});
+
+test('A later draw offers no penalties even when both lineups just entered', () => {
+  const state = activeDay(20);
+  state.currentMatch!.teamB.score = 1;
+  const second = finishCurrentMatch(state);
+  second.currentMatch!.teamB.score = 1;
+  const third = finishCurrentMatch(second);
+  assert.equal(third.currentMatch!.teamA.consecutiveMatches, 0);
+  assert.equal(third.currentMatch!.teamB.consecutiveMatches, 0);
+  assert.equal(requiresPenaltyDecision(third), false);
+
+  const oldMatch = { ...third.currentMatch! };
+  delete oldMatch.isFirstMatch;
+  assert.equal(requiresPenaltyDecision({ ...third, currentMatch: oldMatch }), false);
+
+  const fourth = finishCurrentMatch(third, 'B');
+  assert.deepEqual(fourth.currentMatch!.teamA.playerIds, third.currentMatch!.teamA.playerIds);
+  assert.deepEqual(fourth.currentMatch!.teamB.playerIds, third.currentMatch!.teamB.playerIds);
+  assert.deepEqual(fourth.queue, third.queue);
+  assert.equal(fourth.matchHistory[0].winner, 'DRAW');
+
+  const fifth = finishCurrentMatch(fourth);
+  assert.equal(fifth.currentMatch!.teamA.consecutiveMatches, 0);
+  assert.equal(fifth.currentMatch!.teamB.consecutiveMatches, 0);
+});
+
+test('The reviewed lineup is saved without affecting the archived game or losing players from the queue', () => {
+  const state = activeDay(14);
+  const match = state.currentMatch!;
+  match.teamB.score = 2;
+  const plan = planNextMatch(state)!;
+  const replacement = plan.pool.at(-1)!;
+  const blue = [replacement, ...plan.blue.playerIds.slice(1)];
+  const selection = { plan, blue, red: plan.red.playerIds };
+  const saved = finishCurrentMatch(state, undefined, selection);
+
+  assert.deepEqual(saved.currentMatch!.teamA.playerIds, blue);
+  assert.deepEqual(saved.currentMatch!.teamB.playerIds, match.teamB.playerIds);
+  assert.deepEqual(saved.queue, plan.pool.filter(id => !blue.includes(id)));
+  assert.deepEqual(saved.matchHistory[0].teamA.playerIds, match.teamA.playerIds);
+  assert.equal(saved.matchHistory[0].teamB.score, 2);
+  assert.throws(() => finishCurrentMatch({ ...state, queue: state.queue.slice(1) }, undefined, selection), /placar ou a fila mudou/);
+  assert.throws(() => finishCurrentMatch({ ...state, currentMatch: { ...match, teamB: { ...match.teamB, score: 3 } } },
+    undefined, selection), /placar ou a fila mudou/);
+  assert.throws(() => finishCurrentMatch(state, undefined, { ...selection, blue: [blue[1], ...blue.slice(1)] }), /repetidos/);
+  assert.throws(() => finishCurrentMatch(state, undefined, { ...selection, red: [...blue] }), /indisponíveis/);
 });
 
 test('Substitutions: active court player replaced by 1st in queue', () => {
@@ -202,6 +418,7 @@ test('Substitutions: active court player replaced by 1st in queue', () => {
     arrivedAt: i + 1
   }));
   state = startInitialMatch(state);
+  state.currentMatch!.timer.accumulatedSeconds = 10;
 
   const subInId = state.queue[0]; // p11
   const courtPlayerId = state.currentMatch!.teamA.playerIds[0];
@@ -216,7 +433,44 @@ test('Substitutions: active court player replaced by 1st in queue', () => {
   assert.ok(updatedMatch.teamA.playerIds.includes(subInId));
   assert.ok(!updatedMatch.teamA.playerIds.includes(courtPlayerId));
   assert.equal(updatedQueue[updatedQueue.length - 1], courtPlayerId);
+  assert.ok(updatedHasPlayed.includes(courtPlayerId));
   assert.ok(updatedHasPlayed.includes(subInId));
+});
+
+test('A player replaced before their first game rejoins the priority group after those already waiting', () => {
+  const first = activeDay(12);
+  first.currentMatch!.teamA.score = 1;
+  const state = finishCurrentMatch(first);
+  const match = state.currentMatch!;
+  const outgoing = match.teamB.playerIds[0];
+  const queue = insertIntoQueueWithPriority(state.queue, 'p13', state.hasPlayedToday);
+  const incoming = state.queue[0];
+  const sub = substituteCourtPlayer(match, queue, outgoing, state.hasPlayedToday, incoming);
+
+  assert.deepEqual(sub.updatedQueue, ['p13', outgoing, ...state.queue.slice(1)]);
+  assert.ok(!sub.updatedHasPlayed.includes(outgoing));
+  assert.deepEqual(insertIntoQueueWithPriority(sub.updatedQueue, 'p14', sub.updatedHasPlayed),
+    ['p13', outgoing, 'p14', ...state.queue.slice(1)]);
+
+  const finished = finishCurrentMatch({ ...state, currentMatch: sub.updatedMatch,
+    queue: sub.updatedQueue, hasPlayedToday: sub.updatedHasPlayed });
+  assert.ok(!finished.matchHistory[0].teamB.playerIds.includes(outgoing));
+  assert.ok(!finished.hasPlayedToday.includes(outgoing));
+  assert.ok(finished.matchHistory[0].teamB.playerIds.includes(incoming));
+});
+
+test('A player who already played goes to the end even if the next game has not started', () => {
+  const first = activeDay(12);
+  first.currentMatch!.teamA.score = 1;
+  const state = finishCurrentMatch(first);
+  const match = state.currentMatch!;
+  const outgoing = match.teamA.playerIds[0];
+  const queue = insertIntoQueueWithPriority(state.queue, 'p13', state.hasPlayedToday);
+  const sub = substituteCourtPlayer(match, queue, outgoing, state.hasPlayedToday, state.queue[0]);
+
+  assert.deepEqual(sub.updatedQueue, ['p13', ...state.queue.slice(1), outgoing]);
+  assert.ok(sub.updatedHasPlayed.includes(outgoing));
+  assert.ok(!sub.updatedMatch.teamA.participantIds?.includes(outgoing));
 });
 
 test('Voluntary deferral: move player to end of queue', () => {

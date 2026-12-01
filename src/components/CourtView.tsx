@@ -15,25 +15,26 @@ import {
   Users
 } from 'lucide-react';
 import { GoalModal } from './GoalModal';
+import { getCourtSides } from '../utils/domain';
+import { QueueSubstitutionModal } from './QueueSubstitutionModal';
 import { PlayerSwapModal } from './PlayerSwapModal';
+import { MatchResultModal } from './MatchResultModal';
 
 export const CourtView: React.FC = () => {
   const {
     state,
     startInitialGame,
-    setTeamName,
     removeLastGoal,
     toggleTimer,
     resetTimer,
-    substitutePlayer,
-    confirmMatchResult,
     setActiveTab,
     startDay
   } = useApp();
 
   const [goalModalTeam, setGoalModalTeam] = useState<'A' | 'B' | null>(null);
+  const [substitution, setSubstitution] = useState<{ matchId: string; playerId: string } | null>(null);
   const [showSwapModal, setShowSwapModal] = useState(false);
-  const [confirmModalOpen, setConfirmModalOpen] = useState(false);
+  const [reviewMatchId, setReviewMatchId] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
 
   const match = state.currentMatch;
@@ -148,17 +149,14 @@ export const CourtView: React.FC = () => {
   // Case 3: Match is in progress
   const nextTeamPlayerIds = state.queue.slice(0, teamSize);
 
-  const getTeamVisuals = (name: string, fallback: 'blue' | 'red') => {
-    const isRed = name.toLowerCase().includes('vermelh') || (!name.toLowerCase().includes('azul') && fallback === 'red');
+  const getTeamVisuals = (isRed: boolean) => {
     if (isRed) {
       return {
         dot: 'bg-rose-500 shadow-sm shadow-rose-500/50',
         scoreColor: 'text-rose-400',
         golBtn: 'bg-rose-600 hover:bg-rose-500 text-white shadow-md shadow-rose-950/50',
         badge: 'bg-rose-950/80 border-rose-800/80 text-rose-300',
-        border: 'border-rose-900/40',
-        isRed: true,
-        oppositeName: 'Time Azul'
+        border: 'border-rose-900/40'
       };
     }
     return {
@@ -166,17 +164,18 @@ export const CourtView: React.FC = () => {
       scoreColor: 'text-blue-400',
       golBtn: 'bg-blue-600 hover:bg-blue-500 text-white shadow-md shadow-blue-950/50',
       badge: 'bg-blue-950/80 border-blue-800/80 text-blue-300',
-      border: 'border-blue-900/40',
-      isRed: false,
-      oppositeName: 'Time Vermelho'
+      border: 'border-blue-900/40'
     };
   };
 
-  const themeA = getTeamVisuals(match.teamA.name, 'blue');
-  const themeB = getTeamVisuals(match.teamB.name, 'red');
+  const { blue, red } = getCourtSides(match);
+  const blueTeam = blue === 'A' ? match.teamA : match.teamB;
+  const redTeam = red === 'A' ? match.teamA : match.teamB;
+  const themeA = getTeamVisuals(false);
+  const themeB = getTeamVisuals(true);
 
   return (
-    <div className="max-w-4xl mx-auto space-y-4 pb-20 md:pb-6">
+    <div className="max-w-4xl mx-auto space-y-4 pb-6">
       {/* Time expired warning */}
       {isTimeOver && (
         <div className="bg-rose-950/80 border border-rose-800/80 text-rose-200 px-4 py-2.5 rounded-2xl flex items-center justify-between text-xs sm:text-sm animate-pulse shadow-lg">
@@ -185,7 +184,7 @@ export const CourtView: React.FC = () => {
             <span>Tempo regulamentar esgotado ({state.settings.matchDurationMinutes} min)!</span>
           </div>
           <button
-            onClick={() => setConfirmModalOpen(true)}
+            onClick={() => setReviewMatchId(match.id)}
             className="bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs px-3 py-1.5 rounded-lg shadow-sm"
           >
             Finalizar Partida
@@ -194,7 +193,7 @@ export const CourtView: React.FC = () => {
       )}
 
       {/* Main Scoreboard & Timer Card */}
-      <div className="bg-gradient-to-b from-slate-900 to-slate-950 border border-slate-800 rounded-2xl p-4 sm:p-6 shadow-xl relative overflow-hidden">
+      <div className="bg-gradient-to-b from-slate-900 to-slate-950 border border-slate-800 rounded-2xl p-3 sm:p-6 shadow-xl relative overflow-hidden">
         {/* Glow ambient background */}
         <div className="absolute top-0 left-1/2 -translate-x-1/2 w-80 h-32 bg-emerald-500/10 blur-3xl pointer-events-none rounded-full" />
 
@@ -211,44 +210,37 @@ export const CourtView: React.FC = () => {
         </div>
 
         {/* Score & Timer Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-center">
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-2 sm:gap-4">
           {/* Team A */}
-          <div className={`bg-slate-950/70 border ${themeA.border} rounded-2xl p-4 text-center space-y-2 relative shadow-lg`}>
-            <div className="flex items-center justify-center gap-2">
-              <span className={`w-3.5 h-3.5 rounded-full ${themeA.dot} inline-block`} />
-              <h3 className="font-bold text-white text-base sm:text-lg truncate">
-                {match.teamA.name}
+          <div className={`min-w-0 flex flex-col gap-2 bg-slate-950/70 border ${themeA.border} rounded-2xl p-2 sm:p-4 text-center relative shadow-lg`}>
+            <div className="flex items-center justify-center gap-1.5 sm:gap-2">
+              <span className={`size-2.5 sm:size-3.5 shrink-0 rounded-full ${themeA.dot}`} />
+              <h3 className="font-bold text-white text-sm sm:text-lg">
+                Time Azul
               </h3>
-              <button
-                type="button"
-                onClick={() => setTeamName('A', themeA.oppositeName)}
-                title="Trocar cor/nome do time"
-                className="text-[10px] text-slate-500 hover:text-slate-300 ml-0.5 px-1 rounded bg-slate-900 border border-slate-800"
-              >
-                ⇄
-              </button>
             </div>
-            <div className={`inline-block ${themeA.badge} border text-[11px] px-2 py-0.5 rounded-full font-medium`}>
-              {match.teamA.consecutiveMatches === 0 ? '1º Jogo' : '2º Jogo consecutivo'}
+            <div className={`self-center ${themeA.badge} border text-[10px] sm:text-[11px] px-1.5 sm:px-2 py-0.5 rounded-full font-medium`}>
+              {`${blueTeam.consecutiveMatches + 1}º jogo consecutivo`}
             </div>
 
             <div className={`text-5xl sm:text-6xl font-black ${themeA.scoreColor} tracking-tight py-1 font-mono`}>
-              {match.teamA.score}
+              {blueTeam.score}
             </div>
 
-            <div className="flex justify-center gap-2 pt-1">
+            <div className="mt-auto flex justify-center gap-1 sm:gap-2 pt-1">
               <button
-                onClick={() => setGoalModalTeam('A')}
-                className={`flex-1 ${themeA.golBtn} font-bold py-2 rounded-xl text-xs flex items-center justify-center gap-1`}
+                onClick={() => setGoalModalTeam(blue)}
+                className={`min-w-0 flex-1 ${themeA.golBtn} min-h-10 font-bold py-2 rounded-xl text-xs flex items-center justify-center gap-1`}
               >
                 <Plus size={15} />
                 <span>GOL</span>
               </button>
-              {match.goals.some(g => g.team === 'A') && (
+              {match.goals.length > 0 && (
                 <button
-                  onClick={() => removeLastGoal('A')}
-                  title="Desfazer último gol do Time A"
-                  className="p-2 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white rounded-xl border border-slate-700"
+                  onClick={() => removeLastGoal(blue)}
+                  disabled={!match.goals.some(g => g.team === blue)}
+                  title="Desfazer último gol do Time Azul"
+                  className="shrink-0 p-2 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white rounded-xl border border-slate-700 disabled:invisible"
                 >
                   <Minus size={15} />
                 </button>
@@ -257,7 +249,7 @@ export const CourtView: React.FC = () => {
           </div>
 
           {/* Center: Live Timer */}
-          <div className="flex flex-col items-center justify-center py-2 space-y-2">
+          <div className="col-span-2 order-first md:col-span-1 md:order-none flex flex-col items-center justify-center py-2 space-y-2">
             <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-widest flex items-center gap-1">
               <Clock size={13} />
               <span>Cronômetro</span>
@@ -301,42 +293,35 @@ export const CourtView: React.FC = () => {
           </div>
 
           {/* Team B */}
-          <div className={`bg-slate-950/70 border ${themeB.border} rounded-2xl p-4 text-center space-y-2 relative shadow-lg`}>
-            <div className="flex items-center justify-center gap-2">
-              <span className={`w-3.5 h-3.5 rounded-full ${themeB.dot} inline-block`} />
-              <h3 className="font-bold text-white text-base sm:text-lg truncate">
-                {match.teamB.name}
+          <div className={`min-w-0 flex flex-col gap-2 bg-slate-950/70 border ${themeB.border} rounded-2xl p-2 sm:p-4 text-center relative shadow-lg`}>
+            <div className="flex items-center justify-center gap-1.5 sm:gap-2">
+              <span className={`size-2.5 sm:size-3.5 shrink-0 rounded-full ${themeB.dot}`} />
+              <h3 className="font-bold text-white text-sm sm:text-lg">
+                Time Vermelho
               </h3>
-              <button
-                type="button"
-                onClick={() => setTeamName('B', themeB.oppositeName)}
-                title="Trocar cor/nome do time"
-                className="text-[10px] text-slate-500 hover:text-slate-300 ml-0.5 px-1 rounded bg-slate-900 border border-slate-800"
-              >
-                ⇄
-              </button>
             </div>
-            <div className={`inline-block ${themeB.badge} border text-[11px] px-2 py-0.5 rounded-full font-medium`}>
-              {match.teamB.consecutiveMatches === 0 ? '1º Jogo' : '2º Jogo consecutivo'}
+            <div className={`self-center ${themeB.badge} border text-[10px] sm:text-[11px] px-1.5 sm:px-2 py-0.5 rounded-full font-medium`}>
+              {`${redTeam.consecutiveMatches + 1}º jogo consecutivo`}
             </div>
 
             <div className={`text-5xl sm:text-6xl font-black ${themeB.scoreColor} tracking-tight py-1 font-mono`}>
-              {match.teamB.score}
+              {redTeam.score}
             </div>
 
-            <div className="flex justify-center gap-2 pt-1">
+            <div className="mt-auto flex justify-center gap-1 sm:gap-2 pt-1">
               <button
-                onClick={() => setGoalModalTeam('B')}
-                className={`flex-1 ${themeB.golBtn} font-bold py-2 rounded-xl text-xs flex items-center justify-center gap-1`}
+                onClick={() => setGoalModalTeam(red)}
+                className={`min-w-0 flex-1 ${themeB.golBtn} min-h-10 font-bold py-2 rounded-xl text-xs flex items-center justify-center gap-1`}
               >
                 <Plus size={15} />
                 <span>GOL</span>
               </button>
-              {match.goals.some(g => g.team === 'B') && (
+              {match.goals.length > 0 && (
                 <button
-                  onClick={() => removeLastGoal('B')}
-                  title="Desfazer último gol do Time B"
-                  className="p-2 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white rounded-xl border border-slate-700"
+                  onClick={() => removeLastGoal(red)}
+                  disabled={!match.goals.some(g => g.team === red)}
+                  title="Desfazer último gol do Time Vermelho"
+                  className="shrink-0 p-2 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white rounded-xl border border-slate-700 disabled:invisible"
                 >
                   <Minus size={15} />
                 </button>
@@ -355,7 +340,7 @@ export const CourtView: React.FC = () => {
                 className="bg-slate-800/90 border border-slate-700/70 px-2.5 py-1 rounded-lg text-slate-200 flex items-center gap-1.5"
               >
                 <span>⚽</span>
-                <span className="font-medium">{g.playerName || (g.team === 'A' ? match.teamA.name : match.teamB.name)}</span>
+                <span className="font-medium">{g.playerName || (g.team === blue ? 'Time Azul' : 'Time Vermelho')}</span>
                 <span className="text-[10px] text-slate-400">{g.minute}'</span>
               </span>
             ))}
@@ -363,18 +348,18 @@ export const CourtView: React.FC = () => {
         )}
 
         {/* Actions bar */}
-        <div className="mt-5 pt-4 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-3">
+        <div className="mt-4 pt-3 border-t border-slate-800/80 grid gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-between sm:gap-3">
           <button
             onClick={() => setShowSwapModal(true)}
-            className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium flex items-center gap-1.5 transition-colors"
+            className="min-h-10 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors"
           >
             <ArrowLeftRight size={14} className="text-emerald-400" />
             <span>Trocar jogadores entre os times</span>
           </button>
 
           <button
-            onClick={() => setConfirmModalOpen(true)}
-            className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-2 shadow-lg shadow-emerald-950/50 transition-all ml-auto"
+            onClick={() => setReviewMatchId(match.id)}
+            className="min-h-10 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/50 transition-colors sm:ml-auto"
           >
             <CheckCircle2 size={16} />
             <span>Confirmar Resultado e Rodar Fila</span>
@@ -382,83 +367,45 @@ export const CourtView: React.FC = () => {
         </div>
       </div>
 
-      {/* Lineups and Substitutions Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* Team A Lineup */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-          <div className="flex items-center justify-between mb-3 border-b border-slate-800 pb-2">
-            <div className="flex items-center gap-2">
-              <span className={`w-3 h-3 rounded-full ${themeA.dot}`} />
-              <h4 className="font-bold text-white text-sm">{match.teamA.name}</h4>
+      <div className="grid grid-cols-2 gap-2 sm:gap-4">
+        {[
+          { name: 'Time Azul', players: blueTeam.playerIds, dot: themeA.dot },
+          { name: 'Time Vermelho', players: redTeam.playerIds, dot: themeB.dot }
+        ].map(team => (
+          <section key={team.name} aria-label={team.name} className="min-w-0 rounded-2xl border border-slate-800 bg-slate-900 p-2 sm:p-4">
+            <div className="mb-3 flex flex-col items-start justify-between gap-1 border-b border-slate-800 pb-2 sm:flex-row sm:items-center">
+              <div className="flex items-center gap-2">
+                <span className={'size-2.5 shrink-0 rounded-full ' + team.dot} />
+                <h4 className="text-sm font-bold text-white">{team.name}</h4>
+              </div>
+              <span className="text-xs text-slate-400">{team.players.length} jogadores</span>
             </div>
-            <span className="text-xs text-slate-400">{match.teamA.playerIds.length} jogadores</span>
-          </div>
-
-          <div className="space-y-1.5">
-            {match.teamA.playerIds.map(id => {
-              const player = state.players[id];
-              return (
-                <div
-                  key={id}
-                  className="flex items-center justify-between p-2 rounded-xl bg-slate-950/60 border border-slate-800/60 text-xs"
-                >
-                  <div className="font-medium text-slate-200 truncate">
-                    {player?.name || id}
-                    {player?.nickname && <span className="text-slate-400 ml-1">({player.nickname})</span>}
+            <div className="space-y-1.5">
+              {team.players.map(id => {
+                const player = state.players[id];
+                const name = player?.name || id;
+                return (
+                  <div key={id} className="flex items-center justify-between gap-1 rounded-xl border border-slate-800/60 bg-slate-950/60 p-1 text-xs sm:p-2">
+                    <div className="truncate font-medium text-slate-200">
+                      {name}
+                      {player?.nickname && <span className="ml-1 text-slate-400">({player.nickname})</span>}
+                    </div>
+                    <button onClick={() => setSubstitution({ matchId: match.id, playerId: id })}
+                      disabled={state.queue.length === 0} aria-label={'Substituir ' + name}
+                      className="flex min-h-9 min-w-9 shrink-0 items-center justify-center gap-1 rounded px-1 text-slate-400 transition-colors hover:text-amber-400 disabled:opacity-30 disabled:hover:text-slate-400">
+                      <UserMinus size={14} />
+                      <span className="hidden sm:inline">Substituir</span>
+                    </button>
                   </div>
-                  <button
-                    onClick={() => substitutePlayer(id)}
-                    disabled={state.queue.length === 0}
-                    title="Substituir pelo 1º da fila"
-                    className="p-1 text-slate-400 hover:text-amber-400 disabled:opacity-30 disabled:hover:text-slate-400 rounded transition-colors"
-                  >
-                    <UserMinus size={14} />
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Team B Lineup */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
-          <div className="flex items-center justify-between mb-3 border-b border-slate-800 pb-2">
-            <div className="flex items-center gap-2">
-              <span className={`w-3 h-3 rounded-full ${themeB.dot}`} />
-              <h4 className="font-bold text-white text-sm">{match.teamB.name}</h4>
+                );
+              })}
             </div>
-            <span className="text-xs text-slate-400">{match.teamB.playerIds.length} jogadores</span>
-          </div>
-
-          <div className="space-y-1.5">
-            {match.teamB.playerIds.map(id => {
-              const player = state.players[id];
-              return (
-                <div
-                  key={id}
-                  className="flex items-center justify-between p-2 rounded-xl bg-slate-950/60 border border-slate-800/60 text-xs"
-                >
-                  <div className="font-medium text-slate-200 truncate">
-                    {player?.name || id}
-                    {player?.nickname && <span className="text-slate-400 ml-1">({player.nickname})</span>}
-                  </div>
-                  <button
-                    onClick={() => substitutePlayer(id)}
-                    disabled={state.queue.length === 0}
-                    title="Substituir pelo 1º da fila"
-                    className="p-1 text-slate-400 hover:text-amber-400 disabled:opacity-30 disabled:hover:text-slate-400 rounded transition-colors"
-                  >
-                    <UserMinus size={14} />
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+          </section>
+        ))}
       </div>
 
       {/* Next Team Waiting Preview */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-2 sm:p-4">
         <div className="flex items-center justify-between mb-2">
           <div className="flex items-center gap-2">
             <Users size={16} className="text-amber-400" />
@@ -509,6 +456,9 @@ export const CourtView: React.FC = () => {
       </div>
 
       {/* Modals */}
+      {substitution?.matchId === match.id && (
+        <QueueSubstitutionModal playerId={substitution.playerId} onClose={() => setSubstitution(null)} />
+      )}
       {goalModalTeam && (
         <GoalModal team={goalModalTeam} onClose={() => setGoalModalTeam(null)} />
       )}
@@ -516,129 +466,7 @@ export const CourtView: React.FC = () => {
         <PlayerSwapModal onClose={() => setShowSwapModal(false)} />
       )}
 
-      {/* Confirm Result Dialog */}
-      {confirmModalOpen && (() => {
-        const isDraw = match.teamA.score === match.teamB.score;
-        const isFirstMatchForBoth = match.teamA.consecutiveMatches === 0 && match.teamB.consecutiveMatches === 0;
-        const teamAMatchesAfter = match.teamA.consecutiveMatches + 1;
-
-        return (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="confirm-finish-title"
-            onClick={(e) => {
-              if (e.target === e.currentTarget) setConfirmModalOpen(false);
-            }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-in fade-in duration-150"
-          >
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-sm overflow-hidden shadow-2xl p-5 space-y-4">
-              <h3 id="confirm-finish-title" className="font-bold text-white text-base">Finalizar Partida</h3>
-              
-              <div className="bg-slate-950/80 border border-slate-800 p-3 rounded-xl text-center space-y-1">
-                <div className="text-xs text-slate-400">Placar Final</div>
-                <div className="text-xl font-black text-white">
-                  <span className={themeA.scoreColor}>{match.teamA.name} ({match.teamA.score})</span>
-                  <span className="text-slate-500 mx-2">x</span>
-                  <span className={themeB.scoreColor}>({match.teamB.score}) {match.teamB.name}</span>
-                </div>
-
-                {!isDraw && (
-                  <div className="text-xs font-semibold text-emerald-400 pt-1">
-                    {match.teamA.score > match.teamB.score
-                      ? `Vitória do ${match.teamA.name}`
-                      : `Vitória do ${match.teamB.name}`}
-                  </div>
-                )}
-              </div>
-
-              {/* Case A: Tie on 1st match -> Penalty Decision! */}
-              {isDraw && isFirstMatchForBoth ? (
-                <div className="space-y-3 pt-1">
-                  <div className="bg-amber-950/60 border border-amber-800/80 p-3 rounded-xl text-center space-y-1">
-                    <div className="text-amber-300 font-bold text-xs flex items-center justify-center gap-1.5">
-                      <span>⚽ Decisão por Pênaltis</span>
-                    </div>
-                    <p className="text-[11px] text-slate-300">
-                      Empate no 1º jogo! Pela regra, quem vencer nos pênaltis fica em quadra.
-                    </p>
-                    <p className="text-xs text-amber-200 font-semibold pt-0.5">
-                      Quem venceu a disputa de pênaltis?
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      onClick={() => {
-                        confirmMatchResult('A');
-                        setConfirmModalOpen(false);
-                      }}
-                      className={`py-2.5 px-2 rounded-xl ${themeA.golBtn} font-bold text-xs truncate shadow-sm`}
-                    >
-                      ⚽ {match.teamA.name}
-                    </button>
-                    <button
-                      onClick={() => {
-                        confirmMatchResult('B');
-                        setConfirmModalOpen(false);
-                      }}
-                      className={`py-2.5 px-2 rounded-xl ${themeB.golBtn} font-bold text-xs truncate shadow-sm`}
-                    >
-                      ⚽ {match.teamB.name}
-                    </button>
-                  </div>
-                </div>
-              ) : isDraw ? (
-                /* Case B: Tie in subsequent matches -> 2-game rotation rule */
-                <div className="space-y-3 pt-1">
-                  <div className="bg-slate-950 border border-slate-800 p-3 rounded-xl text-center space-y-1">
-                    <div className="text-xs font-semibold text-amber-400">
-                      Empate • Regra dos 2 jogos
-                    </div>
-                    <p className="text-[11px] text-slate-300">
-                      {teamAMatchesAfter >= 2
-                        ? `${match.teamA.name} completou 2 jogos e sai. ${match.teamB.name} permanece.`
-                        : `${match.teamB.name} completou 2 jogos e sai. ${match.teamA.name} permanece.`}
-                    </p>
-                  </div>
-
-                  <button
-                    onClick={() => {
-                      confirmMatchResult();
-                      setConfirmModalOpen(false);
-                    }}
-                    className="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors shadow-sm"
-                  >
-                    <CheckCircle2 size={16} />
-                    <span>Confirmar e Rodar Fila</span>
-                  </button>
-                </div>
-              ) : (
-                /* Case C: Normal victory by score */
-                <div className="space-y-2 pt-1">
-                  <button
-                    onClick={() => {
-                      confirmMatchResult();
-                      setConfirmModalOpen(false);
-                    }}
-                    className="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors shadow-sm"
-                  >
-                    <CheckCircle2 size={16} />
-                    <span>Confirmar Resultado e Rodar Fila</span>
-                  </button>
-                </div>
-              )}
-
-              <button
-                onClick={() => setConfirmModalOpen(false)}
-                className="w-full py-2 rounded-xl text-slate-400 hover:text-white text-xs font-medium transition-colors"
-              >
-                Voltar à quadra
-              </button>
-            </div>
-          </div>
-        );
-      })()}
+      {reviewMatchId === match.id && <MatchResultModal onClose={() => setReviewMatchId(null)} />}
     </div>
   );
 };

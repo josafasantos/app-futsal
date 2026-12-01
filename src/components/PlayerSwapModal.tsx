@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { X, ArrowLeftRight, Check } from 'lucide-react';
+import { getCourtSides } from '../utils/domain';
 
 interface PlayerSwapModalProps {
   onClose: () => void;
@@ -22,6 +23,9 @@ export const PlayerSwapModal: React.FC<PlayerSwapModalProps> = ({ onClose }) => 
   }, [onClose]);
 
   if (!match) return null;
+
+  const { blue, red } = getCourtSides(match);
+  const sides = [{ side: blue, name: 'Time Azul' }, { side: red, name: 'Time Vermelho' }];
 
   const handleConfirmSwap = () => {
     if (!selectedA || !selectedB) return;
@@ -60,55 +64,36 @@ export const PlayerSwapModal: React.FC<PlayerSwapModalProps> = ({ onClose }) => 
           </p>
 
           <div className="grid grid-cols-2 gap-3">
-            {/* Team A List */}
-            <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800">
-              <h3 className="font-semibold text-slate-200 mb-2 truncate">{match.teamA.name}</h3>
-              <div className="space-y-1 max-h-48 overflow-y-auto">
-                {match.teamA.playerIds.map(id => {
-                  const player = state.players[id];
-                  const isSelected = selectedA === id;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => setSelectedA(id)}
-                      className={`w-full text-left px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-all ${
-                        isSelected
-                          ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
-                          : 'bg-slate-900/80 text-slate-300 border-slate-800 hover:border-slate-700'
-                      }`}
-                    >
-                      <div className="truncate">{player?.name || id}</div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Team B List */}
-            <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800">
-              <h3 className="font-semibold text-slate-200 mb-2 truncate">{match.teamB.name}</h3>
-              <div className="space-y-1 max-h-48 overflow-y-auto">
-                {match.teamB.playerIds.map(id => {
-                  const player = state.players[id];
-                  const isSelected = selectedB === id;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => setSelectedB(id)}
-                      className={`w-full text-left px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-all ${
-                        isSelected
-                          ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
-                          : 'bg-slate-900/80 text-slate-300 border-slate-800 hover:border-slate-700'
-                      }`}
-                    >
-                      <div className="truncate">{player?.name || id}</div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            {sides.map(({ side, name }) => {
+              const team = side === 'A' ? match.teamA : match.teamB;
+              const selected = side === 'A' ? selectedA : selectedB;
+              const select = side === 'A' ? setSelectedA : setSelectedB;
+              return (
+                <div key={side} className="min-w-0 bg-slate-950/60 p-3 rounded-xl border border-slate-800">
+                  <h3 className="font-semibold text-slate-200 mb-2 truncate">{name}</h3>
+                  <div className="space-y-1 max-h-48 overflow-y-auto">
+                    {team.playerIds.map(id => {
+                      const player = state.players[id];
+                      const isSelected = selected === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => select(id)}
+                          className={`w-full text-left px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-all ${
+                            isSelected
+                              ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
+                              : 'bg-slate-900/80 text-slate-300 border-slate-800 hover:border-slate-700'
+                          }`}
+                        >
+                          <div className="truncate">{player?.name || id}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
 

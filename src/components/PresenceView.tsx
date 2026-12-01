@@ -13,8 +13,9 @@ import {
   X,
   Lock
 } from 'lucide-react';
-import { PasswordPromptModal, isSessionUnlocked } from './PasswordPromptModal';
+import { PasswordPromptModal } from './PasswordPromptModal';
 import { ConfirmModal } from './ConfirmModal';
+import { playersInAlphabeticalOrder } from '../utils/domain';
 
 export const PresenceView: React.FC = () => {
   const {
@@ -31,6 +32,7 @@ export const PresenceView: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [showManageModal, setShowManageModal] = useState(false);
   const [showPasswordPrompt, setShowPasswordPrompt] = useState(false);
+  const [pendingEdit, setPendingEdit] = useState<{ id: string; name: string; nickname?: string } | null>(null);
   const [newPlayerName, setNewPlayerName] = useState('');
   const [newPlayerNickname, setNewPlayerNickname] = useState('');
 
@@ -41,20 +43,25 @@ export const PresenceView: React.FC = () => {
   const [playerToDelete, setPlayerToDelete] = useState<{ id: string; name: string } | null>(null);
 
   const presentCount = state.presentPlayers.length;
-  const allPlayers = Object.values(state.players);
+  const allPlayers = playersInAlphabeticalOrder(state.players);
   const activePlayersCount = allPlayers.filter(p => !p.inactive).length;
 
   const handleOpenManageClick = () => {
-    if (isSessionUnlocked()) {
-      setShowManageModal(true);
-    } else {
-      setShowPasswordPrompt(true);
-    }
+    setPendingEdit(null);
+    setShowPasswordPrompt(true);
   };
 
   const handlePasswordSuccess = () => {
     setShowPasswordPrompt(false);
-    setShowManageModal(true);
+    if (pendingEdit) {
+      setEditingId(pendingEdit.id);
+      setEditName(pendingEdit.name);
+      setEditNickname(pendingEdit.nickname || '');
+      setPendingEdit(null);
+    } else {
+      setEditingId(null);
+      setShowManageModal(true);
+    }
   };
 
   const handleCreatePlayer = (e: React.FormEvent) => {
@@ -66,9 +73,8 @@ export const PresenceView: React.FC = () => {
   };
 
   const handleStartEdit = (id: string, name: string, nickname?: string) => {
-    setEditingId(id);
-    setEditName(name);
-    setEditNickname(nickname || '');
+    setPendingEdit({ id, name, nickname });
+    setShowPasswordPrompt(true);
   };
 
   const handleSaveEdit = (id: string) => {
@@ -239,6 +245,7 @@ export const PresenceView: React.FC = () => {
                       </button>
                     ) : (
                       <button
+                        disabled={!state.dayActive || player.inactive}
                         onClick={() => checkInPlayer(player.id)}
                         className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm transition-colors flex items-center gap-1"
                       >
@@ -256,22 +263,23 @@ export const PresenceView: React.FC = () => {
 
       {/* Modal: Gerenciar Cadastros */}
       {showManageModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg overflow-hidden shadow-2xl flex flex-col max-h-[85vh]">
-            <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
-              <h3 className="font-bold text-white text-base flex items-center gap-2">
+        <div role="dialog" aria-modal="true" aria-labelledby="manage-players-title" className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-3 sm:p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full min-w-0 max-w-lg overflow-hidden shadow-2xl flex flex-col max-h-[90dvh]">
+            <div className="shrink-0 px-4 sm:px-5 py-4 border-b border-slate-800 flex items-center justify-between gap-2">
+              <h3 id="manage-players-title" className="min-w-0 font-bold text-white text-base flex items-center gap-2">
                 <Users size={18} className="text-emerald-400" />
                 <span>Cadastros de Jogadores</span>
               </h3>
               <button
                 onClick={() => setShowManageModal(false)}
+                aria-label="Fechar cadastros"
                 className="text-slate-400 hover:text-white p-1 rounded-lg"
               >
                 <X size={18} />
               </button>
             </div>
 
-            <div className="p-4 overflow-y-auto space-y-4">
+            <div className="min-h-0 min-w-0 p-3 sm:p-4 overflow-y-auto space-y-4">
               {/* Form Add New Player */}
               <form onSubmit={handleCreatePlayer} className="bg-slate-950/70 border border-slate-800 p-3.5 rounded-xl space-y-2.5">
                 <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider">
@@ -314,19 +322,21 @@ export const PresenceView: React.FC = () => {
                   if (isEditing) {
                     return (
                       <div key={p.id} className="p-2.5 bg-slate-800/80 border border-emerald-600/60 rounded-xl space-y-2 text-xs">
-                        <div className="grid grid-cols-2 gap-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                           <input
                             type="text"
                             value={editName}
                             onChange={e => setEditName(e.target.value)}
-                            className="px-2 py-1 bg-slate-900 border border-slate-700 rounded text-white"
+                            aria-label="Nome do jogador"
+                            className="w-full min-w-0 px-2 py-1 bg-slate-900 border border-slate-700 rounded text-white"
                           />
                           <input
                             type="text"
                             value={editNickname}
                             placeholder="Apelido"
                             onChange={e => setEditNickname(e.target.value)}
-                            className="px-2 py-1 bg-slate-900 border border-slate-700 rounded text-white"
+                            aria-label="Apelido do jogador"
+                            className="w-full min-w-0 px-2 py-1 bg-slate-900 border border-slate-700 rounded text-white"
                           />
                         </div>
                         <div className="flex justify-end gap-1.5">
@@ -350,9 +360,9 @@ export const PresenceView: React.FC = () => {
                   return (
                     <div
                       key={p.id}
-                      className="p-2.5 bg-slate-950/60 border border-slate-800/80 rounded-xl flex items-center justify-between text-xs"
+                      className="min-w-0 gap-2 p-2.5 bg-slate-950/60 border border-slate-800/80 rounded-xl flex items-center justify-between text-xs"
                     >
-                      <div className="truncate">
+                      <div className="min-w-0 truncate">
                         <span className={`font-semibold ${p.inactive ? 'text-slate-500 line-through' : 'text-white'}`}>
                           {p.name}
                         </span>
@@ -360,7 +370,7 @@ export const PresenceView: React.FC = () => {
                         {p.inactive && <span className="ml-1 text-[10px] text-amber-500">(Inativo)</span>}
                       </div>
 
-                      <div className="flex items-center gap-1">
+                      <div className="shrink-0 flex items-center gap-1">
                         <button
                           onClick={() => handleStartEdit(p.id, p.name, p.nickname)}
                           title="Editar cadastro"
@@ -389,7 +399,7 @@ export const PresenceView: React.FC = () => {
               </div>
             </div>
 
-            <div className="p-3 bg-slate-950 border-t border-slate-800 flex justify-end">
+            <div className="shrink-0 p-3 bg-slate-950 border-t border-slate-800 flex justify-end">
               <button
                 onClick={() => setShowManageModal(false)}
                 className="px-4 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-xl"
@@ -403,10 +413,10 @@ export const PresenceView: React.FC = () => {
 
       {showPasswordPrompt && (
         <PasswordPromptModal
-          title="Cadastros de Jogadores"
-          description="Informe a senha para gerenciar ou cadastrar jogadores:"
+          title={pendingEdit ? 'Editar Jogador' : 'Cadastros de Jogadores'}
+          description={pendingEdit ? 'Informe a senha para editar o cadastro do jogador:' : 'Informe a senha para gerenciar ou cadastrar jogadores:'}
           onSuccess={handlePasswordSuccess}
-          onClose={() => setShowPasswordPrompt(false)}
+          onClose={() => { setShowPasswordPrompt(false); setPendingEdit(null); }}
         />
       )}
 

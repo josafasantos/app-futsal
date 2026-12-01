@@ -5,12 +5,18 @@ import {
   insertIntoQueueWithPriority,
   startInitialMatch,
   finishCurrentMatch,
+  hasMatchStarted,
   swapPlayersBetweenTeams,
   substituteCourtPlayer,
-  movePlayerToEndOfQueue
+  movePlayerToEndOfQueue,
+  endPlayingDay,
+  removePlayerPresence
 } from '../utils/domain';
-import { db } from '../firebase';
-import { doc, onSnapshot, setDoc } from 'firebase/firestore';
+import type { NextMatchSelection } from '../utils/domain';
+import { commitPelada, subscribePelada } from '../data/peladaStore';
+import { readAppState } from '../utils/state';
+import { isSessionUnlocked } from '../auth';
+import { PasswordPromptModal } from '../components/PasswordPromptModal';
 
 const STORAGE_KEY = 'app_futsal_state_v1';
 
@@ -20,6 +26,7 @@ interface AppContextType {
   state: AppState;
   activeTab: 'court' | 'queue' | 'presence' | 'reports' | 'rules';
   syncStatus: SyncStatus;
+  historyLoading: boolean;
   setActiveTab: (tab: 'court' | 'queue' | 'presence' | 'reports' | 'rules') => void;
   // Day actions
   startDay: () => void;
@@ -38,14 +45,13 @@ interface AppContextType {
   deferPlayerInQueue: (playerId: string) => void;
   // Court / Match
   startInitialGame: () => void;
-  setTeamName: (team: 'A' | 'B', name: string) => void;
   addGoal: (team: 'A' | 'B', playerId?: string) => void;
   removeLastGoal: (team?: 'A' | 'B') => void;
   toggleTimer: () => void;
   resetTimer: () => void;
   swapPlayers: (playerAId: string, playerBId: string) => void;
-  substitutePlayer: (courtPlayerId: string) => void;
-  confirmMatchResult: (penaltyWinner?: 'A' | 'B') => void;
+  substitutePlayer: (courtPlayerId: string, queuePlayerId: string) => void;
+  confirmMatchResult: (penaltyWinner?: 'A' | 'B', selection?: NextMatchSelection) => void;
   // Historical
   clearAllHistories: () => void;
   updateRules: (newRules: string) => void;
@@ -54,179 +60,117 @@ interface AppContextType {
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
-// Helper to remove any undefined fields before writing to Firestore
-function sanitizeForFirestore<T>(obj: T): T {
-  return JSON.parse(JSON.stringify(obj));
-}
-
 export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [state, setState] = useState<AppState>(() => {
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed.currentMatch) {
-          if (parsed.currentMatch.teamA?.name === 'Time Colete') {
-            parsed.currentMatch.teamA.name = 'Time Azul';
-          }
-          if (
-            parsed.currentMatch.teamB?.name === 'Time Sem Colete' ||
-            parsed.currentMatch.teamB?.name === 'Desafiante'
-          ) {
-            parsed.currentMatch.teamB.name = 'Time Vermelho';
-          }
-        }
-        return parsed;
-      }
-    } catch (e) {
-      console.error('Failed to parse state from localStorage', e);
-    }
+      if (saved) return readAppState(JSON.parse(saved));
+    } catch (error) { console.warn('Dados locais inválidos:', error); }
     return getInitialState();
   });
-
   const [activeTab, setActiveTab] = useState<'court' | 'queue' | 'presence' | 'reports' | 'rules'>('court');
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('syncing');
-
-  // Keep a ref to latest state to avoid race condition when syncing
-  const stateRef = useRef<AppState>(state);
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [adminAction, setAdminAction] = useState<{ title: string; run: () => void } | null>(null);
+  const stateRef = useRef(state);
+  const pending = useRef(0);
+  const cached = useRef(true);
+  const operations = useRef(Promise.resolve());
   stateRef.current = state;
 
-  // Real-time listener to Cloud Firestore
   useEffect(() => {
-    try {
-      const peladaDocRef = doc(db, 'peladas', 'current');
-      const unsubscribe = onSnapshot(
-        peladaDocRef,
-        snapshot => {
-          if (snapshot.exists()) {
-            const data = snapshot.data() as AppState;
-            // Clean up any old team names
-            if (data.currentMatch) {
-              if (data.currentMatch.teamA?.name === 'Time Colete') {
-                data.currentMatch.teamA.name = 'Time Azul';
-              }
-              if (
-                data.currentMatch.teamB?.name === 'Time Sem Colete' ||
-                data.currentMatch.teamB?.name === 'Desafiante'
-              ) {
-                data.currentMatch.teamB.name = 'Time Vermelho';
-              }
-            }
-            setState(data);
-            try {
-              localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-            } catch (err) {
-              console.warn('LocalStorage save error:', err);
-            }
-            setSyncStatus('synced');
-          } else {
-            // First time initialization in Firestore
-            const initialClean = sanitizeForFirestore(stateRef.current);
-            setDoc(peladaDocRef, initialClean)
-              .then(() => setSyncStatus('synced'))
-              .catch(err => {
-                console.warn('Initial Firestore write notice:', err);
-                setSyncStatus('offline');
-              });
-          }
-        },
-        error => {
-          console.warn('Firestore real-time connection status:', error.message);
-          setSyncStatus('offline');
-        }
-      );
+    const persist = () => {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+      catch { setError('Não foi possível salvar uma cópia neste aparelho.'); }
+    };
+    const timeout = window.setTimeout(persist, 400);
+    window.addEventListener('pagehide', persist);
+    return () => { window.clearTimeout(timeout); window.removeEventListener('pagehide', persist); };
+  }, [state]);
 
-      return () => unsubscribe();
-    } catch (e) {
-      console.warn('Firestore init error:', e);
-      setSyncStatus('offline');
-    }
+  useEffect(() => {
+    return subscribePelada((data, fromCache, historyReady) => {
+      cached.current = fromCache;
+      stateRef.current = data;
+      setState(data);
+      setHistoryLoading(!historyReady);
+      setSyncStatus(pending.current ? 'syncing' : fromCache ? 'offline' : 'synced');
+    }, error => {
+      console.warn('Falha de sincronização:', error);
+      setSyncStatus('error');
+      setError('Não foi possível carregar os dados da nuvem. Verifique a conexão e tente recarregar.');
+    }, fromCache => {
+      cached.current = fromCache;
+      setSyncStatus(fromCache ? 'offline' : 'synced');
+      if (!fromCache) setHistoryLoading(false);
+    });
   }, []);
 
-  // Sync state mutation to localStorage and Firestore
-  const updateAndSync = (updater: (prev: AppState) => AppState) => {
-    setState(prev => {
-      const next = updater(prev);
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      } catch (err) {
-        console.warn('Failed to persist locally:', err);
-      }
+  const requestAdmin = (title: string, run: () => void, always = false) => {
+    if (!always && isSessionUnlocked()) run();
+    else setAdminAction({ title, run });
+  };
 
-      // Sync to Firestore in background
-      try {
-        setSyncStatus('syncing');
-        const cleanData = sanitizeForFirestore(next);
-        setDoc(doc(db, 'peladas', 'current'), cleanData)
-          .then(() => setSyncStatus('synced'))
-          .catch(err => {
-            console.warn('Firestore save warning:', err);
-            setSyncStatus('offline');
-          });
-      } catch (err) {
-        console.warn('Firestore sync error:', err);
-        setSyncStatus('offline');
-      }
+  const updateAndSync = (updater: (prev: AppState) => AppState,
+    options: { admin?: boolean; clearHistory?: boolean; matchId?: string | null } = {}) => {
+    if (options.admin && !isSessionUnlocked()) {
+      requestAdmin('Autorização de administrador', () => updateAndSync(updater, options));
+      return;
+    }
+    if (!navigator.onLine) {
+      setSyncStatus('offline');
+      setError('Sem conexão. Reconecte para registrar alterações; os dados salvos continuam disponíveis para consulta.');
+      return;
+    }
+    const expected = stateRef.current;
+    pending.current += 1;
+    setSyncStatus('syncing');
+    setError('');
+    operations.current = operations.current.then(() => commitPelada(expected, updater, options))
+      .then(() => { if (pending.current === 1) setSyncStatus(cached.current ? 'offline' : 'synced'); })
+      .catch((error: unknown) => {
+        console.warn('Não foi possível salvar:', error);
+        setSyncStatus('error');
+        const code = (error as { code?: string })?.code;
+        setError(code === 'permission-denied' ? 'Ação não autorizada. Valide o acesso de administrador e tente novamente.'
+          : code === 'unavailable' ? 'Sem conexão com o servidor. Reconecte e tente novamente.'
+          : error instanceof Error ? error.message : 'Não foi possível salvar. Tente novamente.');
+      }).finally(() => { pending.current -= 1; });
+  };
 
-      return next;
-    });
+  const updateMatchAndSync = (updater: (prev: AppState) => AppState) => {
+    updateAndSync(updater, { matchId: stateRef.current.currentMatch?.id ?? null });
   };
 
   // Settings
   const updateSettings = (newSettings: Partial<AppSettings>) => {
-    updateAndSync(prev => ({
-      ...prev,
-      settings: { ...prev.settings, ...newSettings }
-    }));
-  };
-
-  // Start Day
-  const startDay = () => {
-    const dayId = `day-${new Date().toISOString().slice(0, 10)}-${Date.now().toString().slice(-4)}`;
-    updateAndSync(prev => ({
-      ...prev,
-      dayActive: true,
-      dayId,
-      dayConfirmed: { ...prev.preparedConfirmed },
-      preparedConfirmed: {},
-      presentPlayers: [],
-      queue: [],
-      hasPlayedToday: [],
-      currentMatch: null
-    }));
-  };
-
-  // End Day
-  const endDay = () => {
     updateAndSync(prev => {
-      if (!prev.dayId) return prev;
-
-      const dateStr = new Date().toLocaleDateString('pt-BR');
-      const attendanceRecord = {
-        dayId: prev.dayId,
-        date: dateStr,
-        confirmedPlayers: Object.values(prev.dayConfirmed).map(c => ({ id: c.id, name: c.name })),
-        presentPlayers: prev.presentPlayers.map(p => ({ id: p.id, name: p.name })),
-        completed: true
-      };
-
-      return {
-        ...prev,
-        dayActive: false,
-        dayId: null,
-        dayConfirmed: {},
-        presentPlayers: [],
-        queue: [],
-        hasPlayedToday: [],
-        currentMatch: null,
-        attendanceHistory: [attendanceRecord, ...prev.attendanceHistory]
-      };
-    });
+      if (prev.currentMatch && ((newSettings.teamSize !== undefined && newSettings.teamSize !== prev.settings.teamSize) ||
+          (newSettings.maxConsecutiveMatches !== undefined && newSettings.maxConsecutiveMatches !== prev.settings.maxConsecutiveMatches))) {
+        throw new Error('Altere o tamanho dos times e o limite de jogos antes do sorteio ou após finalizar o dia.');
+      }
+      return { ...prev, settings: { ...prev.settings, ...newSettings } };
+    }, { admin: true });
   };
+
+  const startDay = () => requestAdmin('Iniciar dia de pelada', () => {
+    const dayId = `day-${new Date().toLocaleDateString('sv-SE')}-${crypto.randomUUID()}`;
+    updateAndSync(prev => {
+      if (prev.dayActive) return prev;
+      return { ...prev, dayActive: true, dayId, dayConfirmed: { ...prev.preparedConfirmed },
+        preparedConfirmed: {}, presentPlayers: [], dayAttendees: [], queue: [], hasPlayedToday: [], currentMatch: null };
+    }, { admin: true });
+  }, true);
+
+  const endDay = () => requestAdmin('Finalizar dia de pelada', () => {
+    updateAndSync(endPlayingDay, { admin: true });
+  }, true);
 
   // Player registration
   const registerPlayer = (name: string, nickname?: string) => {
-    const id = `p_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+    if (!name.trim() || name.trim().length > 120 || (nickname?.length ?? 0) > 120) return;
+    const id = `p_${crypto.randomUUID()}`;
     const newPlayer = {
       id,
       name: name.trim(),
@@ -237,12 +181,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     updateAndSync(prev => ({
       ...prev,
       players: { ...prev.players, [id]: newPlayer }
-    }));
+    }), { admin: true });
   };
 
   const editPlayer = (id: string, name: string, nickname?: string) => {
     updateAndSync(prev => {
-      if (!prev.players[id]) return prev;
+      if (!prev.players[id] || !name.trim() || name.trim().length > 120 || (nickname?.length ?? 0) > 120) return prev;
       return {
         ...prev,
         players: {
@@ -254,7 +198,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           }
         }
       };
-    });
+    }, { admin: true });
   };
 
   const togglePlayerInactive = (id: string) => {
@@ -268,18 +212,25 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           [id]: { ...player, inactive: !player.inactive }
         }
       };
-    });
+    }, { admin: true });
   };
 
   const deletePlayer = (id: string) => {
     updateAndSync(prev => {
+      if (prev.presentPlayers.some(p => p.id === id)) throw new Error('Retire a presença do jogador antes de excluir o cadastro.');
+      if (prev.currentMatch && [prev.currentMatch.teamA, prev.currentMatch.teamB].some(team =>
+        (team.participantIds ?? team.playerIds).includes(id))) {
+        throw new Error('Aguarde finalizar a partida em que o jogador participou antes de excluir o cadastro.');
+      }
       const nextPlayers = { ...prev.players };
       delete nextPlayers[id];
       return {
         ...prev,
+        preparedConfirmed: Object.fromEntries(Object.entries(prev.preparedConfirmed).filter(([key]) => key !== id)),
+        dayConfirmed: Object.fromEntries(Object.entries(prev.dayConfirmed).filter(([key]) => key !== id)),
         players: nextPlayers
       };
-    });
+    }, { admin: true });
   };
 
   // Pre-list toggle
@@ -298,8 +249,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
           : { ...prev, preparedConfirmed: updated };
       } else {
         if (Object.keys(targetMap).length >= prev.settings.maxConfirmed) {
-          alert(`Limite de vagas atingido (${prev.settings.maxConfirmed} pessoas).`);
-          return prev;
+          throw new Error(`Limite de vagas atingido (${prev.settings.maxConfirmed} pessoas).`);
         }
         const updated = {
           ...targetMap,
@@ -316,7 +266,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const checkInPlayer = (playerId: string) => {
     updateAndSync(prev => {
       const player = prev.players[playerId];
-      if (!player) return prev;
+      if (!player || player.inactive || !prev.dayActive) return prev;
       if (prev.presentPlayers.some(p => p.id === playerId)) return prev;
 
       const newPresent = [
@@ -333,22 +283,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       return {
         ...prev,
         presentPlayers: newPresent,
+        dayAttendees: [...(prev.dayAttendees ?? prev.presentPlayers).filter(p => p.id !== playerId), newPresent[newPresent.length - 1]],
         queue: newQueue
       };
     });
   };
 
-  // Remove presence
   const removePresence = (playerId: string) => {
-    updateAndSync(prev => {
-      const newPresent = prev.presentPlayers.filter(p => p.id !== playerId);
-      const newQueue = prev.queue.filter(id => id !== playerId);
-      return {
-        ...prev,
-        presentPlayers: newPresent,
-        queue: newQueue
-      };
-    });
+    updateAndSync(prev => removePlayerPresence(prev, playerId));
   };
 
   // Defer player to end of queue
@@ -361,28 +303,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   // Start initial match
   const startInitialGame = () => {
-    updateAndSync(prev => startInitialMatch(prev));
-  };
-
-  const setTeamName = (team: 'A' | 'B', name: string) => {
-    updateAndSync(prev => {
-      if (!prev.currentMatch) return prev;
-      const cleanName = name.trim() || (team === 'A' ? 'Time Azul' : 'Time Vermelho');
-      return {
-        ...prev,
-        currentMatch: {
-          ...prev.currentMatch,
-          teamA: team === 'A' ? { ...prev.currentMatch.teamA, name: cleanName } : prev.currentMatch.teamA,
-          teamB: team === 'B' ? { ...prev.currentMatch.teamB, name: cleanName } : prev.currentMatch.teamB
-        }
-      };
-    });
+    updateMatchAndSync(prev => prev.dayActive ? startInitialMatch(prev) : prev);
   };
 
   // Add goal
   const addGoal = (team: 'A' | 'B', playerId?: string) => {
-    updateAndSync(prev => {
+    updateMatchAndSync(prev => {
       if (!prev.currentMatch) return prev;
+      const roster = team === 'A' ? prev.currentMatch.teamA.playerIds : prev.currentMatch.teamB.playerIds;
+      if (playerId && !roster.includes(playerId)) throw new Error('O jogador não está mais nesse time.');
       const playerName = playerId ? prev.players[playerId]?.name : undefined;
       const accumulated =
         prev.currentMatch.timer.accumulatedSeconds +
@@ -411,6 +340,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         ...prev,
         currentMatch: {
           ...prev.currentMatch,
+          hasStarted: true,
           teamA,
           teamB,
           goals: [...prev.currentMatch.goals, newGoal]
@@ -421,7 +351,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
 
   // Remove last goal (optionally scoped to a specific team)
   const removeLastGoal = (targetTeam?: 'A' | 'B') => {
-    updateAndSync(prev => {
+    updateMatchAndSync(prev => {
       if (!prev.currentMatch || prev.currentMatch.goals.length === 0) return prev;
 
       let targetIndex = -1;
@@ -452,6 +382,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         ...prev,
         currentMatch: {
           ...prev.currentMatch,
+          hasStarted: true,
           teamA,
           teamB,
           goals: newGoals
@@ -461,7 +392,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const toggleTimer = () => {
-    updateAndSync(prev => {
+    updateMatchAndSync(prev => {
       if (!prev.currentMatch) return prev;
       const isRunning = prev.currentMatch.timer.isRunning;
       const now = Date.now();
@@ -474,6 +405,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         ...prev,
         currentMatch: {
           ...prev.currentMatch,
+          hasStarted: true,
           timer: {
             ...prev.currentMatch.timer,
             accumulatedSeconds: accumulated,
@@ -486,12 +418,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const resetTimer = () => {
-    updateAndSync(prev => {
+    updateMatchAndSync(prev => {
       if (!prev.currentMatch) return prev;
       return {
         ...prev,
         currentMatch: {
           ...prev.currentMatch,
+          hasStarted: hasMatchStarted(prev.currentMatch),
           timer: {
             ...prev.currentMatch.timer,
             accumulatedSeconds: 0,
@@ -503,7 +436,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const swapPlayers = (playerAId: string, playerBId: string) => {
-    updateAndSync(prev => {
+    updateMatchAndSync(prev => {
       if (!prev.currentMatch) return prev;
       return {
         ...prev,
@@ -512,15 +445,19 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     });
   };
 
-  const substitutePlayer = (courtPlayerId: string) => {
-    updateAndSync(prev => {
+  const substitutePlayer = (courtPlayerId: string, queuePlayerId: string) => {
+    updateMatchAndSync(prev => {
       if (!prev.currentMatch) return prev;
       const result = substituteCourtPlayer(
         prev.currentMatch,
         prev.queue,
         courtPlayerId,
-        prev.hasPlayedToday
+        prev.hasPlayedToday,
+        queuePlayerId
       );
+      if (result.updatedMatch === prev.currentMatch) {
+        throw new Error('A escalação ou a fila mudou. Escolha os jogadores novamente.');
+      }
       return {
         ...prev,
         currentMatch: result.updatedMatch,
@@ -530,8 +467,16 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     });
   };
 
-  const confirmMatchResult = (penaltyWinner?: 'A' | 'B') => {
-    updateAndSync(prev => finishCurrentMatch(prev, penaltyWinner));
+  const confirmMatchResult = (penaltyWinner?: 'A' | 'B', selection?: NextMatchSelection) => {
+    const displayed = stateRef.current;
+    const knownEarlierMatch = displayed.currentMatch?.isFirstMatch === undefined &&
+      displayed.matchHistory.some(record => record.dayId === displayed.dayId);
+    updateMatchAndSync(prev => {
+      const confirmed = knownEarlierMatch && prev.currentMatch && prev.currentMatch.isFirstMatch === undefined
+        ? { ...prev, currentMatch: { ...prev.currentMatch, isFirstMatch: false } }
+        : prev;
+      return finishCurrentMatch(confirmed, penaltyWinner, selection);
+    });
   };
 
   const clearAllHistories = () => {
@@ -539,19 +484,19 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       ...prev,
       matchHistory: [],
       attendanceHistory: []
-    }));
+    }), { admin: true, clearHistory: true });
   };
 
   const updateRules = (newRules: string) => {
     updateAndSync(prev => ({
       ...prev,
-      rules: newRules
-    }));
+      rules: newRules.slice(0, 10000)
+    }), { admin: true });
   };
 
   const resetToDemo = () => {
     const initial = getInitialState();
-    updateAndSync(() => initial);
+    updateAndSync(() => initial, { admin: true, clearHistory: true });
   };
 
   return (
@@ -560,6 +505,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         state,
         activeTab,
         syncStatus,
+        historyLoading,
         setActiveTab,
         startDay,
         endDay,
@@ -573,7 +519,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         removePresence,
         deferPlayerInQueue,
         startInitialGame,
-        setTeamName,
         addGoal,
         removeLastGoal,
         toggleTimer,
@@ -586,7 +531,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         resetToDemo
       }}
     >
+      {error && <div role="alert" className="fixed bottom-20 left-4 right-4 z-[70] mx-auto max-w-xl rounded-xl border border-rose-700 bg-rose-950 p-4 text-sm text-white shadow-xl">
+        {error}<button className="ml-3 underline" onClick={() => setError('')}>Fechar</button>
+      </div>}
       {children}
+      {adminAction && <PasswordPromptModal title={adminAction.title}
+        description="Informe a senha de administrador para continuar."
+        onSuccess={() => { const action = adminAction; setAdminAction(null); action.run(); }}
+        onClose={() => setAdminAction(null)} />}
     </AppContext.Provider>
   );
 };

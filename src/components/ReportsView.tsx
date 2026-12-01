@@ -3,7 +3,7 @@ import { useApp } from '../context/AppContext';
 import { Trophy, BarChart3, Calendar, History, Medal, Clock } from 'lucide-react';
 
 export const ReportsView: React.FC = () => {
-  const { state } = useApp();
+  const { state, historyLoading } = useApp();
   const [reportTab, setReportTab] = useState<'goals' | 'matches' | 'attendance' | 'history'>('goals');
 
   const players = state.players;
@@ -56,7 +56,7 @@ export const ReportsView: React.FC = () => {
       if (!statsMap[id]) {
         statsMap[id] = {
           id,
-          name: players[id]?.name || id,
+          name: players[id]?.name || match.teamA.playerNames[match.teamA.playerIds.indexOf(id)] || id,
           matches: 0,
           wins: 0,
           draws: 0,
@@ -81,7 +81,7 @@ export const ReportsView: React.FC = () => {
       if (!statsMap[id]) {
         statsMap[id] = {
           id,
-          name: players[id]?.name || id,
+          name: players[id]?.name || match.teamB.playerNames[match.teamB.playerIds.indexOf(id)] || id,
           matches: 0,
           wins: 0,
           draws: 0,
@@ -139,6 +139,7 @@ export const ReportsView: React.FC = () => {
           <BarChart3 size={18} className="text-emerald-400" />
           <span>Relatórios e Estatísticas da Pelada</span>
         </h2>
+        {historyLoading && <p role="status" className="mb-3 text-xs text-slate-400">Carregando histórico… O placar e a presença já podem ser usados.</p>}
 
         {/* Tab Selector */}
         <div className="flex bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs overflow-x-auto gap-1">
@@ -176,7 +177,7 @@ export const ReportsView: React.FC = () => {
           <div className="divide-y divide-slate-800/60 max-h-[500px] overflow-y-auto">
             {sortedScorers.length === 0 ? (
               <div className="p-8 text-center text-slate-500 text-xs">
-                Nenhum gol registrado com autor nas partidas concluídas.
+                {historyLoading ? 'Carregando histórico…' : 'Nenhum gol registrado com autor nas partidas concluídas.'}
               </div>
             ) : (
               sortedScorers.map((s, idx) => (

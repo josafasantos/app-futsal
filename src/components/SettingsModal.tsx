@@ -47,7 +47,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
       >
         <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md overflow-hidden shadow-2xl">
           <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
-            <h2 id="settings-modal-title" className="font-bold text-white text-base">Configurações da Pelada</h2>
+            <h2 id="settings-modal-title" className="font-bold text-white text-base">Configurações da Partida</h2>
             <button
               onClick={onClose}
               aria-label="Fechar"
@@ -58,6 +58,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
           </div>
 
           <div className="p-5 space-y-5 text-sm">
+            {state.currentMatch && <p className="text-amber-300">Tamanho dos times e limite de jogos podem ser alterados após finalizar o dia.</p>}
             {/* Team Size */}
             <div>
               <label className="block text-slate-300 font-medium mb-1.5">
@@ -67,6 +68,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
                 {[4, 5, 6].map(size => (
                   <button
                     key={size}
+                    disabled={!!state.currentMatch}
                     type="button"
                     onClick={() => setTeamSize(size)}
                     className={`py-2 px-3 rounded-xl border text-center font-medium transition-all ${
@@ -115,6 +117,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
                 {[2, 3].map(count => (
                   <button
                     key={count}
+                    disabled={!!state.currentMatch}
                     type="button"
                     onClick={() => setMaxConsecutive(count)}
                     className={`py-2 px-3 rounded-xl border text-center font-medium transition-all ${
@@ -176,7 +179,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
       {showResetDemoConfirm && (
         <ConfirmModal
           title="Restaurar Demonstração"
-          message={`Deseja resetar todos os dados para a demonstração inicial?\n\n• Os jogadores serão substituídos pela lista modelo.\n• O dia atual será reiniciado.\n• A fila será zerada.`}
+          message={`Deseja resetar todos os dados para a demonstração inicial?\n\n• Os jogadores serão substituídos pela lista modelo.\n• O dia atual será reiniciado.\n• A fila será zerada.\n• Todos os históricos serão apagados.`}
           confirmLabel="Sim, Restaurar"
           cancelLabel="Cancelar"
           isDanger={true}

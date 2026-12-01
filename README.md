@@ -1,80 +1,80 @@
 # Na Quadra — Futsal
 
-Aplicativo completo para gerenciamento de pelada de futsal (futebol de salão / society) para celular e computador. Desenvolvido com React 19, TypeScript, Vite, Tailwind CSS e suporte a PWA.
+Aplicativo React 19 + TypeScript + Vite + Tailwind + Firebase para organizar a pelada: presença, sorteio, fila, placar, cronômetro e estatísticas.
 
-## 🚀 Como rodar e testar
+## Executar e validar
 
-Requer Node.js 22+ (recomendado: 24).
+Node.js 22+ (recomendado: 24), Java 17+ e Firebase CLI para os testes do banco.
 
 ```powershell
-npm install
+npm ci
 npm test
-npm run dev
+npm run test:rules
 npm run build
+npm run dev
 ```
 
-## 🌐 Firebase & Deploy
+`test:rules` usa exclusivamente o projeto fictício `demo-app-futsal` no emulador local. Não altera a produção.
 
-- **Projeto**: `app-futsal-5693e`
-- **Conta**: `josafaalvesdossantos@gmail.com`
-- **URL de Produção**: [https://app-futsal-5693e.web.app](https://app-futsal-5693e.web.app)
-- **Console**: [https://console.firebase.google.com/project/app-futsal-5693e/overview](https://console.firebase.google.com/project/app-futsal-5693e/overview)
+## Acesso e senha
 
-Para atualizar a publicação no Firebase Hosting:
+- **Livre, sem login:** acompanhar e controlar placar, gols, cronômetro, presença, sorteio, fila, substituições, trocas e confirmação de resultados.
+- **Senha de administrador:** iniciar o dia, finalizar o dia, configurações, edição de regras, cadastros, exclusão de históricos e restauração da demonstração.
+- Iniciar e finalizar o dia, abrir **Configurações da Partida**, abrir **Cadastros & Jogadores**, entrar na edição de um jogador e abrir **Editar Regras** pedem a senha em cada operação, mesmo que a sessão já esteja desbloqueada.
+
+A senha é validada pelo Firebase Authentication. Não há senha ou hash de senha no JavaScript público, nem desbloqueio por uma flag no sessionStorage. As regras do Firestore verificam o UID do administrador, independentemente da interface. A leitura do estado e o controle dos jogos permanecem públicos por decisão do produto.
+
+### Configuração em produção
+
+Administrador configurado em 23/11/2026: conta `administrador@app-futsal.local`, UID `na-quadra-admin`, vinculada em `accessControl/admin`. A senha anterior foi preservada pela importação de seu hash SHA-256 (uma rodada), sem inserir a senha no código ou recuperá-la em texto. E-mail/senha está habilitado, e o plano de cobrança não foi alterado.
+
+Aplicativo e regras publicados juntos. A verificação confirmou que o HTML e as regras ativos correspondem ao build e ao arquivo local. Os 21 cadastros, três partidas e dois registros de presença existentes foram preservados. Backup anterior à configuração está na pasta local ignorada pelo Git `.firebase/backups`.
+
+### Configurar outra instalação
+
+1. No projeto Firebase `app-futsal-5693e`, abra **Authentication → Sign-in method** e habilite **E-mail/senha**.
+2. Em **Authentication → Users**, crie a conta administrativa com o e-mail `administrador@app-futsal.local` e a senha desejada. Você pode usar a senha anterior do app; ela precisa ser cadastrada no Authentication, pois o antigo hash local não é uma conta Firebase.
+3. Copie o **UID** desse usuário. No Firestore, crie o documento **`accessControl/admin`** com o campo string **`uid`** igual ao UID copiado. Somente o console/Admin SDK pode gravar esse documento; o aplicativo não concede permissões a si mesmo.
+4. Se optar por outro e-mail, copie `.env.example` para `.env.local`, ajuste `VITE_ADMIN_EMAIL` e reconstrua o app. O e-mail é um identificador público. **Nunca coloque a senha em variáveis VITE_.**
+5. Publique as regras e o aplicativo na mesma atualização. Não publique apenas o Hosting, mantendo as regras antigas abertas.
+
+Em outra instalação sem essa configuração, o jogo continua público em um dia existente, mas as operações administrativas falham de forma segura. A tela de senha permanece igual para o usuário: apenas a senha é solicitada.
+
+## Partidas e rodízio
+
+- Formatos 4x4, 5x5 ou 6x6; duração entre 5 e 20 minutos.
+- O vencedor permanece até o limite configurado de dois ou três jogos consecutivos; quem sai volta ao fim da fila.
+- Só o empate na primeira partida do dia pede o vencedor dos pênaltis para decidir quem fica. O placar e as estatísticas registram o empate no tempo normal.
+- Nos empates seguintes, quem completou dois jogos consecutivos sai. Quem jogou menos permanece.
+- A confirmação do resultado mostra os próximos times e permite trocar os jogadores que entram da fila. Azul fica à esquerda e vermelho à direita.
+- Jogadores que ainda não entraram em quadra têm prioridade na chegada. Adiar a vez os envia ao fim da fila.
+- Tamanho dos times e limite de permanência só podem ser alterados antes do sorteio ou com o dia encerrado.
+- Um jogador em quadra deve ser substituído antes de retirar sua presença. Cadastros de jogadores presentes não podem ser excluídos.
+- Finalizar o dia salva a partida com atividade (gols, placar ou cronômetro utilizado). A próxima partida ainda intocada, criada automaticamente pelo rodízio, não gera um resultado vazio.
+- O relatório de presença inclui quem compareceu e depois foi embora.
+- Substituídos e substitutos recebem participação. Quem troca de time recebe um único resultado, pelo time final. Partidas antigas não têm dados suficientes para reconstruir substituições anteriores à correção.
+
+## Sincronização e históricos
+
+Alterações são calculadas em transações sobre o estado mais recente do servidor. Duas alterações simultâneas são reaplicadas sobre o estado atual, e ações destinadas a uma partida/dia já trocado são recusadas com aviso. Efeitos de rede não executam dentro dos atualizadores de estado do React.
+
+O estado atual é exibido sem aguardar a consulta dos históricos. Relatórios indica quando o histórico ainda está carregando. Eventos apenas de conexão reutilizam o estado e os históricos já processados; a cópia local é salva após uma breve pausa de 400 ms ou ao sair da página. O código de Relatórios e Regras é preparado em segundo plano para reduzir a espera no primeiro acesso.
+
+As gravações exigem conexão. Offline, o aplicativo permite consultar a cópia salva no aparelho e avisa para reconectar antes de alterar; não anuncia gravações locais como sincronizadas. Dados carregados são validados antes do uso.
+
+O estado atual fica em `peladas/current`. Novos resultados e presenças ficam em documentos individuais de `peladas/current/history`, evitando o crescimento ilimitado do documento do placar. Históricos antigos embutidos continuam visíveis e são migrados em lotes de até 100 partidas e 100 presenças por ação administrativa. Novas partidas não aumentam os arrays antigos.
+
+Limpar históricos troca a geração visível atomicamente e remove os documentos da geração anterior em lotes. Se a conexão falhar durante a limpeza física, o aviso é exibido; registros antigos permanecem inacessíveis ao público e podem ser removidos pelo console. Faça backup antes de operações destrutivas.
+
+## Publicação
+
+Produção: https://app-futsal-5693e.web.app
+
+Depois da configuração administrativa e dos testes:
 
 ```powershell
 npm run build
-firebase deploy --only hosting --account josafaalvesdossantos@gmail.com
+firebase deploy --only firestore:rules,firestore:indexes,hosting --project app-futsal-5693e
 ```
 
-Ao abrir em `http://localhost:5173`, o app já inicia funcional com jogadores de demonstração no modo local (salvando no `localStorage`), permitindo testar sorteio, cronômetro, gols, artilharia, fila e relatórios imediatamente.
-
----
-
-## ⚽ Regras do Futsal implementadas
-
-1. **Formato configurável na quadra**:
-   - Padrão **5 contra 5** (10 em quadra), com opção no menu de configurações para **4x4** (quadras reduzidas) ou **6x6** (society/quadras médias).
-2. **Duração cronometrada**:
-   - Partidas de **10 minutos corridos** (ajustável de 5 a 20 minutos).
-   - Cronômetro digital integrado na tela com alerta visual de tempo esgotado e botões de pausar/iniciar/zerar.
-3. **Rodízio e Permanência**:
-   - O vencedor continua para a próxima partida.
-   - **Regra dos dois jogos**: Cada formação sai ao completar dois jogos consecutivos, mesmo ganhando.
-   - **Empate**:
-     - Se um time já completou 2 jogos, ele sai da quadra. O desafiante (que jogou apenas 1) permanece.
-     - Se ambos estavam no seu primeiro jogo, o time da casa/incumbente permanece.
-     - Os jogadores do time que sai retornam ao final da fila na ordem de escalação.
-4. **Prioridade da primeira participação**:
-   - Ao confirmar uma chegada, quem ainda não jogou nenhuma partida no dia entra na fila **na frente de quem já jogou**. A ordem de chegada entre os novos é preservada.
-   - O botão de adiar (seta para baixo) permite enviar voluntariamente alguém para o fim da fila mantendo a presença.
-5. **Gols e Artilharia**:
-   - Botão **+ GOL** permite selecionar rapidamente quem marcou o gol para contabilizar na tela de **Artilharia**, ou registrar gol rápido sem autor.
-   - Botão de desfazer gol caso seja marcado incorretamente.
-6. **Substituições e Trocas**:
-   - O administrador pode substituir um jogador em quadra pelo primeiro da fila de espera a qualquer momento.
-   - Permuta direta entre jogadores do Time A e Time B ("Trocar jogadores de time").
-
----
-
-## 👥 Perfis de Acesso
-
-- **Adm (Administrador)**: Controle total. Iniciar/finalizar dia, cadastrar jogadores, confirmar chegadas, operar placar e cronômetro, indicar juiz, trocar jogadores, editar regras e acessar relatórios completos.
-- **Jogador (Visualizador)**: Modo somente leitura. Acompanha em tempo real o placar ao vivo, cronômetro, escalações, próximo time, fila de espera e regras.
-
-O alternador de perfil fica acessível no topo da barra de navegação para facilitar testes entre visão do adm e do jogador.
-
----
-
-## 📱 Telas do Aplicativo
-
-- **Quadra**: Placar com nomes dos times, gols, cronômetro digital em destaque, escalação, juiz da partida, indicação do próximo time e botão de confirmar resultado.
-- **Fila**: Próximo time em destaque (com aviso se incompleto), lista sequencial com crachá de "1ª Partida" e botão de adiar vez para o fim da fila.
-- **Presença**: Lista de confirmados com limite de vagas configurável (ex: 30 vagas), check-in de chegada em ordem real, e modal para gerenciar cadastros (adicionar, editar, inativar ou excluir).
-- **Relatórios**:
-  - ⚽ **Artilharia**: Ranking de gols marcados por jogador.
-  - 🏆 **Vitórias & Jogos**: Jogos, vitórias, empates, derrotas e taxa de aproveitamento (%).
-  - 📅 **Presenças**: Frequência e total de dias presentes.
-  - ❌ **Faltas**: Jogadores que confirmaram na lista mas não compareceram.
-  - 📜 **Histórico**: Registro completo das partidas finalizadas com placar e juiz.
-- **Regras**: Texto das regras da pelada, editável e persistente pelo administrador.
+Atualizar apenas o código local não modifica a versão publicada.

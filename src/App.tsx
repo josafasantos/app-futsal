@@ -1,24 +1,38 @@
-import React from 'react';
+import React, { lazy, Suspense, useEffect } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { Header } from './components/Header';
 import { Navigation } from './components/Navigation';
 import { CourtView } from './components/CourtView';
 import { QueueView } from './components/QueueView';
 import { PresenceView } from './components/PresenceView';
-import { ReportsView } from './components/ReportsView';
-import { RulesView } from './components/RulesView';
+const loadReports = () => import('./components/ReportsView');
+const loadRules = () => import('./components/RulesView');
+const ReportsView = lazy(() => loadReports().then(module => ({ default: module.ReportsView })));
+const RulesView = lazy(() => loadRules().then(module => ({ default: module.RulesView })));
 
 const MainContent: React.FC = () => {
   const { activeTab } = useApp();
 
+  useEffect(() => {
+    const preload = () => { void Promise.all([loadReports(), loadRules()]).catch(() => {}); };
+    if (typeof window.requestIdleCallback === 'function') {
+      const idle = window.requestIdleCallback(preload, { timeout: 2000 });
+      return () => window.cancelIdleCallback(idle);
+    }
+    const timeout = window.setTimeout(preload, 1000);
+    return () => window.clearTimeout(timeout);
+  }, []);
+
   return (
-    <main className="max-w-6xl mx-auto px-3 sm:px-4 pt-3 pb-24 md:pb-8">
+    <main className="w-full min-w-0 max-w-6xl mx-auto px-3 sm:px-4 pt-3 pb-[calc(5rem+env(safe-area-inset-bottom,0px))] md:pb-8">
       <Navigation />
       {activeTab === 'court' && <CourtView />}
       {activeTab === 'queue' && <QueueView />}
       {activeTab === 'presence' && <PresenceView />}
-      {activeTab === 'reports' && <ReportsView />}
-      {activeTab === 'rules' && <RulesView />}
+      <Suspense fallback={<p role="status" className="p-4 text-slate-300">Carregando…</p>}>
+        {activeTab === 'reports' && <ReportsView />}
+        {activeTab === 'rules' && <RulesView />}
+      </Suspense>
     </main>
   );
 };
@@ -26,7 +40,7 @@ const MainContent: React.FC = () => {
 export const App: React.FC = () => {
   return (
     <AppProvider>
-      <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col selection:bg-emerald-500 selection:text-white">
+      <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] selection:bg-emerald-500 selection:text-white">
         <Header />
         <div className="flex-1">
           <MainContent />

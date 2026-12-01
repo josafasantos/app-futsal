@@ -1,11 +1,29 @@
-import type { AppState, CurrentMatch, MatchResult, Player } from '../types/index.ts';
+import type { AppState, CurrentMatch, MatchResult, Player, Team } from '../types/index.ts';
+
+export function getCourtSides(match: CurrentMatch) {
+  const color = (name: string) => name.toLowerCase().includes('azul') ? 'blue'
+    : name.toLowerCase().includes('vermelh') ? 'red' : undefined;
+  const a = color(match.teamA.name);
+  const b = color(match.teamB.name);
+  const blue: 'A' | 'B' = a !== b && (a === 'red' || b === 'blue') ? 'B' : 'A';
+  const red = blue === 'A' ? 'B' : 'A';
+  return { blue, red } as const;
+}
+
+const playerNameCollator = new Intl.Collator('pt-BR', { sensitivity: 'base' });
+
+export function playersInAlphabeticalOrder(players: Record<string, Player>): Player[] {
+  return Object.values(players).sort((a, b) =>
+    playerNameCollator.compare(a.name, b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+  );
+}
 
 export const DEFAULT_RULES = `REGRAS DA PELADA DE FUTSAL
 
 1. CRITÉRIO DE JOGOS E RODÍZIO
 - No primeiro jogo: o vencedor fica e o perdedor sai. Se empatar, é decidido no pênalti (quem vencer os pênaltis fica).
-- No restante: é feito o rodízio clássico — joga dois jogos e sai (ao completar 2 partidas consecutivas, a equipe sai da quadra).
-- Em caso de empate nos jogos seguintes: quem já completou 2 jogos sai da quadra, e o time que jogou apenas 1 permanece.
+- Nas vitórias seguintes, a equipe vencedora permanece até o limite configurado de jogos consecutivos.
+- Depois do primeiro jogo do dia, o empate termina sem pênaltis. Quem completou 2 jogos consecutivos sai. Quem jogou menos permanece.
 - Quem sai vai individualmente para o fim da fila na ordem de escalação.
 
 2. DURAÇÃO E TEMPO
@@ -114,6 +132,7 @@ export function shuffleArray<T>(array: T[]): T[] {
  * Starts initial match of the day with lottery/shuffle
  */
 export function startInitialMatch(state: AppState): AppState {
+  if (state.currentMatch) return state;
   const teamSize = state.settings.teamSize;
   const needed = teamSize * 2;
 
@@ -129,10 +148,9 @@ export function startInitialMatch(state: AppState): AppState {
   const teamAPlayers = shuffled.slice(0, teamSize);
   const teamBPlayers = shuffled.slice(teamSize, needed);
 
-  const newHasPlayed = Array.from(new Set([...state.hasPlayedToday, ...teamAPlayers, ...teamBPlayers]));
-
   const currentMatch: CurrentMatch = {
-    id: `match-${Date.now()}`,
+    id: `match-${crypto.randomUUID()}`,
+    isFirstMatch: state.hasPlayedToday.length === 0,
     teamA: {
       name: 'Time Azul',
       playerIds: teamAPlayers,
@@ -156,28 +174,101 @@ export function startInitialMatch(state: AppState): AppState {
   return {
     ...state,
     currentMatch,
-    queue: remainingPresentIds,
-    hasPlayedToday: newHasPlayed
+    queue: remainingPresentIds
   };
 }
 
-/**
- * Rotates match according to user rules:
- * - Winner stays unless reached maxConsecutiveMatches (2)
- * - Loser exits
- * - In case of draw: team that reached 2 matches exits; if both are at 1st match, Team A stays
- * - Exiting players go to the end of queue in team order
- * - Next team of size teamSize enters from front of queue
- */
+export function hasMatchStarted(match: CurrentMatch): boolean {
+  return match.hasStarted === true || match.timer.isRunning || match.timer.accumulatedSeconds > 0 ||
+    match.goals.length > 0 || match.teamA.score > 0 || match.teamB.score > 0;
+}
+
+export function participantsForResult(match: CurrentMatch, team: 'A' | 'B'): string[] {
+  const a = match.teamA.participantIds ?? match.teamA.playerIds;
+  const b = match.teamB.participantIds ?? match.teamB.playerIds;
+  const all = [...new Set([...a, ...b, ...match.teamA.playerIds, ...match.teamB.playerIds])];
+  // Players who changed teams receive the result of their final team, once.
+  return all.filter(id => {
+    const assigned = match.teamA.playerIds.includes(id) ? 'A'
+      : match.teamB.playerIds.includes(id) ? 'B' : a.includes(id) ? 'A' : 'B';
+    return assigned === team;
+  });
+}
+
+export function requiresPenaltyDecision(state: AppState): boolean {
+  const match = state.currentMatch;
+  if (!match || match.teamA.score !== match.teamB.score) return false;
+  return match.isFirstMatch ?? (match.teamA.consecutiveMatches === 0 && match.teamB.consecutiveMatches === 0 &&
+    !state.matchHistory.some(record => record.dayId === state.dayId));
+}
+
+export function planNextMatch(state: AppState, penaltyWinner?: 'A' | 'B') {
+  const match = state.currentMatch;
+  if (!match) return null;
+
+  const { blue, red } = getCourtSides(match);
+  const blueTeam = blue === 'A' ? match.teamA : match.teamB;
+  const redTeam = red === 'A' ? match.teamA : match.teamB;
+  const { maxConsecutiveMatches, teamSize } = state.settings;
+  const penalty = requiresPenaltyDecision(state);
+  const win = blueTeam.score === redTeam.score ? undefined : blueTeam.score > redTeam.score ? blue : red;
+  const winningSide = win ?? (penalty ? penaltyWinner ?? blue : undefined);
+  const stays = (team: Team, side: 'A' | 'B') => {
+    const played = team.consecutiveMatches + 1;
+    return winningSide ? side === winningSide && played < maxConsecutiveMatches : played < 2;
+  };
+  const blueStays = stays(blueTeam, blue);
+  const redStays = stays(redTeam, red);
+  const exiting = [
+    ...(!blueStays ? [blueTeam] : []),
+    ...(!redStays ? [redTeam] : [])
+  ].sort((a, b) => b.consecutiveMatches - a.consecutiveMatches);
+  const pool = [...state.queue, ...exiting.flatMap(team => team.playerIds)];
+  const bluePlayers = blueStays ? blueTeam.playerIds : pool.slice(0, teamSize);
+  const redStart = blueStays ? 0 : teamSize;
+  const redPlayers = redStays ? redTeam.playerIds : pool.slice(redStart, redStart + teamSize);
+
+  return {
+    matchId: match.id,
+    penalty,
+    score: [blueTeam.score, redTeam.score],
+    pool,
+    blue: { playerIds: bluePlayers, stays: blueStays, consecutiveMatches: blueStays ? blueTeam.consecutiveMatches + 1 : 0 },
+    red: { playerIds: redPlayers, stays: redStays, consecutiveMatches: redStays ? redTeam.consecutiveMatches + 1 : 0 }
+  };
+}
+
+export type NextMatchPlan = NonNullable<ReturnType<typeof planNextMatch>>;
+export type NextMatchSelection = {
+  plan: NextMatchPlan;
+  blue: string[];
+  red: string[];
+};
+
 export function finishCurrentMatch(
   state: AppState,
-  penaltyWinner?: 'A' | 'B'
+  penaltyWinner?: 'A' | 'B',
+  selection?: NextMatchSelection
 ): AppState {
   const match = state.currentMatch;
-  if (!match) return state;
+  const plan = planNextMatch(state, penaltyWinner);
+  if (!match || !plan) return state;
+  if (selection && (JSON.stringify(selection.plan) !== JSON.stringify(plan) || (plan.penalty && !penaltyWinner))) {
+    throw new Error('O placar ou a fila mudou. Confira a escalação antes de confirmar o resultado.');
+  }
 
-  const teamSize = state.settings.teamSize;
-  const maxConsecutive = state.settings.maxConsecutiveMatches;
+  const bluePlayers = selection?.blue ?? plan.blue.playerIds;
+  const redPlayers = selection?.red ?? plan.red.playerIds;
+  const incoming = [...(plan.blue.stays ? [] : bluePlayers), ...(plan.red.stays ? [] : redPlayers)];
+  if (selection && (
+    bluePlayers.length !== plan.blue.playerIds.length || redPlayers.length !== plan.red.playerIds.length ||
+    (plan.blue.stays && !plan.blue.playerIds.every((id, index) => id === bluePlayers[index])) ||
+    (plan.red.stays && !plan.red.playerIds.every((id, index) => id === redPlayers[index])) ||
+    new Set(incoming).size !== incoming.length || incoming.some(id => !plan.pool.includes(id))
+  )) {
+    throw new Error('A próxima escalação contém jogadores repetidos ou indisponíveis. Confira a fila.');
+  }
+  const chosen = new Set(incoming);
 
   let winner: 'A' | 'B' | 'DRAW';
   if (match.teamA.score > match.teamB.score) {
@@ -205,190 +296,64 @@ export function finishCurrentMatch(
     durationSeconds,
     teamA: {
       name: match.teamA.name,
-      playerIds: match.teamA.playerIds,
-      playerNames: match.teamA.playerIds.map(getPlayerName),
+      playerIds: participantsForResult(match, 'A'),
+      playerNames: participantsForResult(match, 'A').map(getPlayerName),
       score: match.teamA.score
     },
     teamB: {
       name: match.teamB.name,
-      playerIds: match.teamB.playerIds,
-      playerNames: match.teamB.playerIds.map(getPlayerName),
+      playerIds: participantsForResult(match, 'B'),
+      playerNames: participantsForResult(match, 'B').map(getPlayerName),
       score: match.teamB.score
     },
     winner,
     goals: match.goals
   };
 
-  const updatedHistory = [resultRecord, ...state.matchHistory];
-
-  // Determine which team stays and which team leaves
-  let teamAStays = false;
-  let teamBStays = false;
-
-  const teamAMatchesAfterThis = match.teamA.consecutiveMatches + 1;
-  const teamBMatchesAfterThis = match.teamB.consecutiveMatches + 1;
-
-  if (winner === 'A') {
-    if (teamAMatchesAfterThis < maxConsecutive) {
-      teamAStays = true;
-    }
-    // Team B lost, so team B leaves
-  } else if (winner === 'B') {
-    if (teamBMatchesAfterThis < maxConsecutive) {
-      teamBStays = true;
-    }
-    // Team A lost, so team A leaves
-  } else {
-    // DRAW:
-    const isFirstMatchForBoth = match.teamA.consecutiveMatches === 0 && match.teamB.consecutiveMatches === 0;
-
-    if (isFirstMatchForBoth) {
-      // Regra 1: "No primeiro jogo o vencedor fica e perdedor sai, se empatar e decidido no penalti"
-      if (penaltyWinner === 'B') {
-        teamBStays = true;
-        teamAStays = false;
-      } else {
-        teamAStays = true;
-        teamBStays = false;
-      }
-    } else {
-      // Regra 2: "No restante é feito um rodizio, joga dois jogos e sai"
-      if (teamAMatchesAfterThis >= maxConsecutive && teamBMatchesAfterThis >= maxConsecutive) {
-        teamAStays = false;
-        teamBStays = false;
-      } else if (teamAMatchesAfterThis >= maxConsecutive) {
-        // Team A já jogou 2 partidas, sai da quadra! Team B jogou 1, permanece.
-        teamAStays = false;
-        teamBStays = true;
-      } else if (teamBMatchesAfterThis >= maxConsecutive) {
-        // Team B já jogou 2 partidas, sai da quadra! Team A jogou 1, permanece.
-        teamAStays = true;
-        teamBStays = false;
-      } else {
-        if (penaltyWinner === 'B') {
-          teamBStays = true;
-          teamAStays = false;
-        } else {
-          teamAStays = true;
-          teamBStays = false;
-        }
-      }
-    }
-  }
-
-  // Calculate new queue
-  let currentQueue = [...state.queue];
-
-  // Add exiting teams to end of queue
-  if (!teamAStays) {
-    currentQueue.push(...match.teamA.playerIds);
-  }
-  if (!teamBStays) {
-    currentQueue.push(...match.teamB.playerIds);
-  }
-
-  // Now create the next match
-  let nextMatch: CurrentMatch | null = null;
-  const newHasPlayed = new Set(state.hasPlayedToday);
-
-  if (teamAStays) {
-    // Team A stays, takes next teamSize players from queue for Team B
-    const incomingB = currentQueue.slice(0, teamSize);
-    currentQueue = currentQueue.slice(teamSize);
-    incomingB.forEach(id => newHasPlayed.add(id));
-
-    const opponentName = match.teamA.name === 'Time Azul' ? 'Time Vermelho' : 'Time Azul';
-
-    nextMatch = {
-      id: `match-${Date.now()}`,
-      teamA: {
-        name: match.teamA.name,
-        playerIds: match.teamA.playerIds,
-        score: 0,
-        consecutiveMatches: teamAMatchesAfterThis
-      },
-      teamB: {
-        name: opponentName,
-        playerIds: incomingB,
-        score: 0,
-        consecutiveMatches: 0
-      },
-      goals: [],
-      timer: {
-        accumulatedSeconds: 0,
-        lastStartedAt: null,
-        isRunning: false
-      }
-    };
-  } else if (teamBStays) {
-    // Team B stays, takes next teamSize players from queue for Team A
-    const incomingA = currentQueue.slice(0, teamSize);
-    currentQueue = currentQueue.slice(teamSize);
-    incomingA.forEach(id => newHasPlayed.add(id));
-
-    const opponentName = match.teamB.name === 'Time Azul' ? 'Time Vermelho' : 'Time Azul';
-
-    nextMatch = {
-      id: `match-${Date.now()}`,
-      teamA: {
-        name: match.teamB.name,
-        playerIds: match.teamB.playerIds,
-        score: 0,
-        consecutiveMatches: teamBMatchesAfterThis
-      },
-      teamB: {
-        name: opponentName,
-        playerIds: incomingA,
-        score: 0,
-        consecutiveMatches: 0
-      },
-      goals: [],
-      timer: {
-        accumulatedSeconds: 0,
-        lastStartedAt: null,
-        isRunning: false
-      }
-    };
-  } else {
-    // Both teams exited! Next 2 * teamSize players enter
-    const incomingA = currentQueue.slice(0, teamSize);
-    const incomingB = currentQueue.slice(teamSize, teamSize * 2);
-    currentQueue = currentQueue.slice(teamSize * 2);
-    incomingA.forEach(id => newHasPlayed.add(id));
-    incomingB.forEach(id => newHasPlayed.add(id));
-
-    if (incomingA.length > 0) {
-      nextMatch = {
-        id: `match-${Date.now()}`,
-        teamA: {
-          name: 'Time Azul',
-          playerIds: incomingA,
-          score: 0,
-          consecutiveMatches: 0
-        },
-        teamB: {
-          name: 'Time Vermelho',
-          playerIds: incomingB,
-          score: 0,
-          consecutiveMatches: 0
-        },
-        goals: [],
-        timer: {
-          accumulatedSeconds: 0,
-          lastStartedAt: null,
-          isRunning: false
-        }
-      };
-    }
-  }
+  const nextMatch: CurrentMatch | null = bluePlayers.length || redPlayers.length ? {
+    id: `match-${crypto.randomUUID()}`,
+    isFirstMatch: false,
+    teamA: { name: 'Time Azul', playerIds: bluePlayers, score: 0, consecutiveMatches: plan.blue.consecutiveMatches },
+    teamB: { name: 'Time Vermelho', playerIds: redPlayers, score: 0, consecutiveMatches: plan.red.consecutiveMatches },
+    goals: [],
+    timer: { accumulatedSeconds: 0, lastStartedAt: null, isRunning: false }
+  } : null;
 
   return {
     ...state,
     currentMatch: nextMatch,
-    queue: currentQueue,
-    hasPlayedToday: Array.from(newHasPlayed),
-    matchHistory: updatedHistory
+    queue: plan.pool.filter(id => !chosen.has(id)),
+    hasPlayedToday: [...new Set([...state.hasPlayedToday, ...resultRecord.teamA.playerIds, ...resultRecord.teamB.playerIds])],
+    matchHistory: [resultRecord, ...state.matchHistory]
   };
+}
+
+export function endPlayingDay(state: AppState): AppState {
+  if (!state.dayActive || !state.dayId) return state;
+  const match = state.currentMatch;
+  const hasActivity = match && (match.goals.length > 0 || match.teamA.score > 0 || match.teamB.score > 0 ||
+    match.timer.isRunning || match.timer.accumulatedSeconds > 0);
+  // Save an active game; do not archive the untouched next fixture created by rotation.
+  const finished = hasActivity ? finishCurrentMatch(state) : state;
+  return {
+    ...finished,
+    dayActive: false, dayId: null, currentMatch: null,
+    dayConfirmed: {}, presentPlayers: [], dayAttendees: [], queue: [], hasPlayedToday: [],
+    attendanceHistory: [{
+      dayId: state.dayId,
+      date: new Date().toLocaleDateString('pt-BR'),
+      confirmedPlayers: Object.values(state.dayConfirmed).map(({ id, name }) => ({ id, name })),
+      presentPlayers: (state.dayAttendees ?? state.presentPlayers).map(({ id, name }) => ({ id, name })),
+      completed: true
+    }, ...state.attendanceHistory]
+  };
+}
+
+export function removePlayerPresence(state: AppState, playerId: string): AppState {
+  if (state.currentMatch && [...state.currentMatch.teamA.playerIds, ...state.currentMatch.teamB.playerIds].includes(playerId)) {
+    throw new Error('Substitua o jogador em quadra antes de retirar sua presença.');
+  }
+  return { ...state, presentPlayers: state.presentPlayers.filter(p => p.id !== playerId), queue: state.queue.filter(id => id !== playerId) };
 }
 
 /**
@@ -408,40 +373,47 @@ export function swapPlayersBetweenTeams(
 
   return {
     ...match,
-    teamA: { ...match.teamA, playerIds: newTeamAPlayers },
-    teamB: { ...match.teamB, playerIds: newTeamBPlayers }
+    teamA: { ...match.teamA, playerIds: newTeamAPlayers, participantIds: [...new Set([...(match.teamA.participantIds ?? match.teamA.playerIds).filter(id => id !== playerAId), playerBId])] },
+    teamB: { ...match.teamB, playerIds: newTeamBPlayers, participantIds: [...new Set([...(match.teamB.participantIds ?? match.teamB.playerIds).filter(id => id !== playerBId), playerAId])] }
   };
 }
 
 /**
- * Substitutes an active court player with the first player in queue
+ * Substitutes a court player with the selected player in queue.
  */
 export function substituteCourtPlayer(
   match: CurrentMatch,
   queue: string[],
   courtPlayerId: string,
-  hasPlayedToday: string[]
+  hasPlayedToday: string[],
+  subInPlayerId = queue[0]
 ): { updatedMatch: CurrentMatch; updatedQueue: string[]; updatedHasPlayed: string[] } {
-  if (queue.length === 0) {
+  if (!queue.includes(subInPlayerId) || (!match.teamA.playerIds.includes(courtPlayerId) && !match.teamB.playerIds.includes(courtPlayerId))) {
     return { updatedMatch: match, updatedQueue: queue, updatedHasPlayed: hasPlayedToday };
   }
 
-  const subInPlayerId = queue[0];
-  const newQueue = [...queue.slice(1), courtPlayerId];
-  const newHasPlayed = Array.from(new Set([...hasPlayedToday, subInPlayerId]));
-
-  let updatedMatch = { ...match };
-  if (match.teamA.playerIds.includes(courtPlayerId)) {
-    updatedMatch.teamA = {
-      ...match.teamA,
-      playerIds: match.teamA.playerIds.map(id => id === courtPlayerId ? subInPlayerId : id)
-    };
-  } else if (match.teamB.playerIds.includes(courtPlayerId)) {
-    updatedMatch.teamB = {
-      ...match.teamB,
-      playerIds: match.teamB.playerIds.map(id => id === courtPlayerId ? subInPlayerId : id)
-    };
+  if ([...match.teamA.playerIds, ...match.teamB.playerIds].includes(subInPlayerId)) {
+    return { updatedMatch: match, updatedQueue: queue, updatedHasPlayed: hasPlayedToday };
   }
+  const started = hasMatchStarted(match);
+  const newHasPlayed = started ? [...new Set([...hasPlayedToday, courtPlayerId, subInPlayerId])] : hasPlayedToday;
+  const newQueue = insertIntoQueueWithPriority(queue.filter(id => id !== subInPlayerId), courtPlayerId, newHasPlayed);
+  const teamKey = match.teamA.playerIds.includes(courtPlayerId) ? 'teamA' : 'teamB';
+  const otherKey = teamKey === 'teamA' ? 'teamB' : 'teamA';
+  const team = match[teamKey];
+  const otherTeam = match[otherKey];
+  const playerIds = team.playerIds.map(id => id === courtPlayerId ? subInPlayerId : id);
+  const participants = started ? [...new Set([...(team.participantIds ?? team.playerIds), subInPlayerId])] : playerIds;
+  const updatedMatch = {
+    ...match,
+    [teamKey]: { ...team, playerIds, participantIds: participants },
+    [otherKey]: {
+      ...otherTeam,
+      participantIds: started
+        ? (otherTeam.participantIds ?? otherTeam.playerIds).filter(id => id !== subInPlayerId)
+        : otherTeam.playerIds
+    }
+  };
 
   return {
     updatedMatch,

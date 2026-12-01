@@ -32,6 +32,8 @@ export interface Team {
   playerIds: string[];
   score: number;
   consecutiveMatches: number;
+  // Participation is kept after substitutions; each player receives one match.
+  participantIds?: string[];
 }
 
 export interface MatchTimer {
@@ -42,6 +44,8 @@ export interface MatchTimer {
 
 export interface CurrentMatch {
   id: string;
+  isFirstMatch?: boolean;
+  hasStarted?: boolean;
   teamA: Team;
   teamB: Team;
   goals: Goal[];
@@ -86,12 +90,14 @@ export interface AppSettings {
 }
 
 export interface AppState {
+  historyEpoch?: string;
   dayActive: boolean;
   dayId: string | null;
   players: Record<string, Player>;
   preparedConfirmed: Record<string, ConfirmedPlayer>; // pre-list for next session
   dayConfirmed: Record<string, ConfirmedPlayer>; // confirmed for active day
   presentPlayers: PresentPlayer[]; // currently present
+  dayAttendees?: PresentPlayer[]; // everyone who attended, including those who left
   queue: string[]; // queue of player IDs waiting for next match
   hasPlayedToday: string[]; // IDs that already stepped on court today
   currentMatch: CurrentMatch | null;

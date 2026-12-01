@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { BookOpen, Check, RotateCcw, Lock } from 'lucide-react';
 import { DEFAULT_RULES } from '../utils/domain';
-import { PasswordPromptModal, isSessionUnlocked } from './PasswordPromptModal';
+import { PasswordPromptModal } from './PasswordPromptModal';
 import { ConfirmModal } from './ConfirmModal';
 
 export const RulesView: React.FC = () => {
@@ -13,12 +13,7 @@ export const RulesView: React.FC = () => {
   const [rulesText, setRulesText] = useState(state.rules);
 
   const handleStartEditClick = () => {
-    if (isSessionUnlocked()) {
-      setRulesText(state.rules);
-      setIsEditing(true);
-    } else {
-      setShowPasswordPrompt(true);
-    }
+    setShowPasswordPrompt(true);
   };
 
   const handlePasswordSuccess = () => {

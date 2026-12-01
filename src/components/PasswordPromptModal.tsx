@@ -8,32 +8,8 @@ interface PasswordPromptModalProps {
   onClose: () => void;
 }
 
-// SHA-256 hash of the password - prevents plaintext password from appearing in production bundle
-const PASSWORD_HASH = 'b87353e9aa90f389c4aee46d773afae9b35ac4e8f8ccc43ec958aab1c5b97650';
-const SESSION_AUTH_KEY = 'app_futsal_unlocked_v1';
-
-async function hashString(message: string): Promise<string> {
-  const msgBuffer = new TextEncoder().encode(message);
-  const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
-  const hashArray = Array.from(new Uint8Array(hashBuffer));
-  return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-}
-
-export const isSessionUnlocked = (): boolean => {
-  try {
-    return sessionStorage.getItem(SESSION_AUTH_KEY) === 'true';
-  } catch {
-    return false;
-  }
-};
-
-export const setSessionUnlocked = () => {
-  try {
-    sessionStorage.setItem(SESSION_AUTH_KEY, 'true');
-  } catch {
-    // ignore
-  }
-};
+import { unlockAdmin } from '../auth';
+export { isSessionUnlocked } from '../auth';
 
 export const PasswordPromptModal: React.FC<PasswordPromptModalProps> = ({
   title = 'Acesso Restrito',
@@ -42,7 +18,7 @@ export const PasswordPromptModal: React.FC<PasswordPromptModalProps> = ({
   onClose
 }) => {
   const [password, setPassword] = useState('');
-  const [error, setError] = useState(false);
+  const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -59,17 +35,17 @@ export const PasswordPromptModal: React.FC<PasswordPromptModalProps> = ({
     setLoading(true);
 
     try {
-      const computedHash = await hashString(password.trim());
-      if (computedHash === PASSWORD_HASH) {
-        setError(false);
-        setSessionUnlocked();
-        onSuccess();
-      } else {
-        setError(true);
-        setPassword('');
-      }
-    } catch {
-      setError(true);
+      await unlockAdmin(password);
+      setError('');
+      onSuccess();
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      setError(code === 'auth/network-request-failed' ? 'Sem conexão. Reconecte para validar a senha.'
+        : code === 'auth/too-many-requests' ? 'Muitas tentativas. Aguarde e tente novamente.'
+        : code === 'auth/operation-not-allowed' || code === 'auth/configuration-not-found'
+        ? 'O acesso de administrador precisa ser configurado no Firebase.'
+        : 'Senha incorreta ou administrador não autorizado.');
+      setPassword('');
     } finally {
       setLoading(false);
     }
@@ -106,11 +82,14 @@ export const PasswordPromptModal: React.FC<PasswordPromptModalProps> = ({
           <div>
             <input
               type="password"
+              aria-label="Senha de administrador"
+              autoComplete="current-password"
+              required
               placeholder="Digite a senha..."
               value={password}
               onChange={e => {
                 setPassword(e.target.value);
-                if (error) setError(false);
+                if (error) setError('');
               }}
               autoFocus
               className={`w-full px-3.5 py-2.5 bg-slate-950 border rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none transition-colors ${
@@ -121,7 +100,7 @@ export const PasswordPromptModal: React.FC<PasswordPromptModalProps> = ({
             />
             {error && (
               <p className="text-xs text-rose-400 mt-1.5 font-medium">
-                Senha incorreta. Tente novamente.
+                {error}
               </p>
             )}
           </div>

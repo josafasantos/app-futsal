@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Play, Square, Settings as SettingsIcon, Download, Cloud, CloudOff, RefreshCw } from 'lucide-react';
 import { SettingsModal } from './SettingsModal';
-import { PasswordPromptModal, isSessionUnlocked } from './PasswordPromptModal';
+import { PasswordPromptModal } from './PasswordPromptModal';
 import { ConfirmModal } from './ConfirmModal';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -50,11 +50,7 @@ export const Header: React.FC = () => {
   };
 
   const handleOpenSettingsClick = () => {
-    if (isSessionUnlocked()) {
-      setShowSettings(true);
-    } else {
-      setShowPasswordPrompt(true);
-    }
+    setShowPasswordPrompt(true);
   };
 
   const handlePasswordSuccess = () => {
@@ -64,17 +60,17 @@ export const Header: React.FC = () => {
 
   return (
     <>
-      <header className="bg-slate-900/90 backdrop-blur-md border-b border-slate-800 sticky top-0 z-30 px-4 py-3">
-        <div className="max-w-6xl mx-auto flex items-center justify-between gap-3">
+      <header className="shrink-0 bg-slate-900 border-b border-slate-800 sticky top-0 z-30 px-2 sm:px-4 pb-2 sm:pb-3 pt-[calc(.5rem+env(safe-area-inset-top,0px))] sm:pt-[calc(.75rem+env(safe-area-inset-top,0px))]">
+        <div className="max-w-6xl mx-auto flex items-center justify-between gap-1.5 sm:flex-wrap sm:gap-3">
           {/* Logo & Title */}
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-400 flex items-center justify-center shadow-lg shadow-emerald-950/40">
-              <span className="text-xl">⚽</span>
+          <div className="min-w-0 flex items-center gap-1.5 sm:gap-2.5">
+            <div className="size-7 shrink-0 sm:size-9 rounded-lg sm:rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-400 flex items-center justify-center shadow-lg shadow-emerald-950/40">
+              <span className="text-base sm:text-xl">⚽</span>
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="font-bold text-base md:text-lg text-white tracking-tight">
-                  Na Quadra <span className="text-emerald-400 font-semibold text-xs md:text-sm uppercase tracking-wider bg-emerald-950/80 px-2 py-0.5 rounded-full border border-emerald-800/60">Futsal</span>
+                <h1 className="font-bold text-sm sm:text-base md:text-lg text-white tracking-tight whitespace-nowrap">
+                  Na Quadra <span className="hidden lg:inline text-emerald-400 font-semibold text-xs md:text-sm uppercase tracking-wider bg-emerald-950/80 px-2 py-0.5 rounded-full border border-emerald-800/60">Futsal</span>
                 </h1>
               </div>
               <p className="text-xs text-slate-400 hidden sm:block">
@@ -84,12 +80,12 @@ export const Header: React.FC = () => {
           </div>
 
           {/* Controls & Actions */}
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             {/* Install PWA Button (when not already running standalone) */}
             {!isStandalone && (
               <button
                 onClick={handleInstallClick}
-                className="bg-emerald-950/80 hover:bg-emerald-900/90 border border-emerald-700/70 text-emerald-300 font-semibold text-xs px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors shadow-sm"
+                className="bg-emerald-950/80 hover:bg-emerald-900/90 border border-emerald-700/70 text-emerald-300 font-semibold text-xs min-h-9 px-2 sm:px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors shadow-sm"
                 title="Instalar como aplicativo no celular ou computador"
               >
                 <Download size={13} />
@@ -119,28 +115,35 @@ export const Header: React.FC = () => {
             {syncStatus === 'offline' && (
               <div
                 className="text-[11px] text-slate-400 bg-slate-800/70 border border-slate-700 px-2 py-1 rounded-full flex items-center gap-1.5"
-                title="Operando no modo local"
+                title="Sem conexão: consulta dos dados salvos"
               >
                 <CloudOff size={13} />
                 <span className="hidden md:inline font-medium">Offline</span>
               </div>
             )}
 
+            {syncStatus === 'error' && (
+              <div role="status" title="Falha ao sincronizar" className="flex items-center gap-1.5 rounded-full border border-rose-800/60 bg-rose-950/70 px-2 py-1 text-xs text-rose-400">
+                <CloudOff size={13} aria-hidden="true" />
+                <span className="sr-only md:not-sr-only">Falha ao sincronizar</span>
+              </div>
+            )}
+
             {/* Day Status Badge */}
-            <div className={`text-xs px-2.5 py-1 rounded-full font-medium flex items-center gap-1.5 ${
+            <div className={`hidden md:flex text-xs px-2.5 py-1 rounded-full font-medium items-center gap-1.5 ${
               state.dayActive
                 ? 'bg-emerald-950 text-emerald-300 border border-emerald-700/60'
                 : 'bg-slate-800 text-slate-400 border border-slate-700'
             }`}>
               <span className={`w-2 h-2 rounded-full ${state.dayActive ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'}`} />
-              <span className="hidden xs:inline">{state.dayActive ? 'Dia Aberto' : 'Dia Fechado'}</span>
+              <span>{state.dayActive ? 'Dia Aberto' : 'Dia Fechado'}</span>
             </div>
 
             {/* Start / End Day buttons */}
             {!state.dayActive ? (
               <button
                 onClick={startDay}
-                className="bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors shadow-sm"
+                className="bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-xs min-h-9 px-2 sm:px-3 py-1.5 rounded-lg flex items-center gap-1 whitespace-nowrap transition-colors shadow-sm"
               >
                 <Play size={14} />
                 <span>Iniciar Dia</span>
@@ -148,7 +151,7 @@ export const Header: React.FC = () => {
             ) : (
               <button
                 onClick={handleEndDayClick}
-                className="bg-rose-950/80 hover:bg-rose-900 border border-rose-800/80 text-rose-200 font-medium text-xs px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors"
+                className="bg-rose-950/80 hover:bg-rose-900 border border-rose-800/80 text-rose-200 font-medium text-xs min-h-9 px-2 sm:px-2.5 py-1.5 rounded-lg flex items-center gap-1 whitespace-nowrap transition-colors"
                 title="Finalizar o dia de pelada"
               >
                 <Square size={13} className="text-rose-400" />
@@ -159,7 +162,7 @@ export const Header: React.FC = () => {
             {/* Settings button protected by password */}
             <button
               onClick={handleOpenSettingsClick}
-              className="p-1.5 text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-lg border border-slate-700 transition-colors"
+              className="grid size-9 place-items-center text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-lg border border-slate-700 transition-colors"
               title="Configurações (Requer Senha)"
             >
               <SettingsIcon size={16} />
@@ -170,7 +173,7 @@ export const Header: React.FC = () => {
 
       {showPasswordPrompt && (
         <PasswordPromptModal
-          title="Configurações da Pelada"
+          title="Configurações da Partida"
           description="Informe a senha de administrador para acessar as configurações:"
           onSuccess={handlePasswordSuccess}
           onClose={() => setShowPasswordPrompt(false)}
@@ -182,7 +185,7 @@ export const Header: React.FC = () => {
       {showEndDayConfirm && (
         <ConfirmModal
           title="Finalizar o Dia?"
-          message={`Tem certeza que deseja encerrar o dia de hoje?\n\n• As partidas de hoje serão arquivadas no histórico.\n• As presenças do dia serão consolidadas.\n• A fila e o placar ativo serão limpos.`}
+          message={`Tem certeza que deseja encerrar o dia de hoje?\n\n• A partida em andamento será salva com o placar atual.\n• A próxima partida ainda não iniciada será descartada.\n• As presenças do dia serão consolidadas.\n• A fila e o placar ativo serão limpos.`}
           confirmLabel="Sim, Finalizar Dia"
           cancelLabel="Continuar Jogando"
           isDanger={true}
