@@ -6,14 +6,15 @@ import { PasswordPromptModal } from './PasswordPromptModal';
 import { ConfirmModal } from './ConfirmModal';
 
 export const RulesView: React.FC = () => {
-  const { state, updateRules } = useApp();
+  const { state, updateRules, testMode } = useApp();
   const [isEditing, setIsEditing] = useState(false);
   const [showPasswordPrompt, setShowPasswordPrompt] = useState(false);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [rulesText, setRulesText] = useState(state.rules);
 
   const handleStartEditClick = () => {
-    setShowPasswordPrompt(true);
+    if (testMode) handlePasswordSuccess();
+    else setShowPasswordPrompt(true);
   };
 
   const handlePasswordSuccess = () => {

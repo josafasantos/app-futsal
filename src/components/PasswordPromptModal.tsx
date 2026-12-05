@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { Lock, X, Check } from 'lucide-react';
+import { acceptsTestPassword } from '../data/testSession';
 
 interface PasswordPromptModalProps {
   title?: string;
   description?: string;
+  testAccess?: boolean;
   onSuccess: () => void;
   onClose: () => void;
 }
@@ -14,6 +16,7 @@ export { isSessionUnlocked } from '../auth';
 export const PasswordPromptModal: React.FC<PasswordPromptModalProps> = ({
   title = 'Acesso Restrito',
   description = 'Informe a senha para continuar:',
+  testAccess = false,
   onSuccess,
   onClose
 }) => {
@@ -35,7 +38,13 @@ export const PasswordPromptModal: React.FC<PasswordPromptModalProps> = ({
     setLoading(true);
 
     try {
-      await unlockAdmin(password);
+      if (testAccess) {
+        if (!await acceptsTestPassword(password)) {
+          setError('Senha de teste incorreta.');
+          setPassword('');
+          return;
+        }
+      } else await unlockAdmin(password);
       setError('');
       onSuccess();
     } catch (error) {
@@ -82,8 +91,8 @@ export const PasswordPromptModal: React.FC<PasswordPromptModalProps> = ({
           <div>
             <input
               type="password"
-              aria-label="Senha de administrador"
-              autoComplete="current-password"
+              aria-label={testAccess ? 'Senha de teste' : 'Senha de administrador'}
+              autoComplete={testAccess ? 'off' : 'current-password'}
               required
               placeholder="Digite a senha..."
               value={password}

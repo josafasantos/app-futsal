@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import { getInitialState, startInitialMatch } from '../src/utils/domain.ts';
 import * as domain from '../src/utils/domain.ts';
+import * as testSession from '../src/data/testSession.ts';
 import { readAppState } from '../src/utils/state.ts';
 
 test('Opening match settings always requires password, including after an unlocked session and after reopening', () => {
@@ -158,7 +159,7 @@ test('Registration and player editing ask for password on every opening despite 
   assert.ok(!tree.some(n => n.props?.['aria-label'] === 'Nome do jogador'));
 });
 
-function harness(active = false) {
+function harness(active = false, testMode = false) {
   let state = getInitialState();
   if (active) {
     state.dayActive = true; state.dayId = 'day-test';
@@ -166,6 +167,8 @@ function harness(active = false) {
     state = startInitialMatch(state);
   }
   let authenticated = false;
+  const session = new Map<string, string>();
+  if (testMode) session.set(testSession.TEST_SESSION_KEY, JSON.stringify(testSession.newTestDay()));
   let hook = 0;
   const hooks: unknown[] = [];
   const writes: { admin?: boolean }[] = [];
@@ -188,6 +191,7 @@ function harness(active = false) {
     if (id === 'react/jsx-runtime') return { jsx: (type: unknown, props: unknown) => ({ type, props }), jsxs: (type: unknown, props: unknown) => ({ type, props }) };
     if (id.includes('utils/domain')) return domain;
     if (id.includes('utils/state')) return { readAppState };
+    if (id.includes('data/testSession')) return testSession;
     if (id.includes('PasswordPromptModal')) return { PasswordPromptModal: 'PasswordPromptModal' };
     if (id.includes('auth')) return { isSessionUnlocked: () => authenticated };
     if (id.includes('data/peladaStore')) return { subscribePelada: () => () => {}, commitPelada: async (_fallback: unknown, updater: (s: typeof state) => typeof state, options: { admin?: boolean }) => { writes.push(options); state = updater(state); } };
@@ -197,12 +201,34 @@ function harness(active = false) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true }
   }).outputText;
   vm.runInNewContext(source, { exports: module.exports, require: requireMock, console, Date, Math, Set,
-    crypto: globalThis.crypto, navigator: { onLine: true },
+    crypto: globalThis.crypto, navigator: { onLine: !testMode },
+    sessionStorage: { getItem: (key: string) => session.get(key), setItem: (key: string, value: string) => session.set(key, value) },
     localStorage: { getItem: () => JSON.stringify(state), setItem: () => {} } });
-  const render = () => { hook = 0; return module.exports.AppProvider({ children: null }); };
+  const render = () => { hook = 0; return module.exports.AppProvider({ children: null, testMode }); };
   return { render, writes, savedState: () => state, authorize: () => { authenticated = true; },
     modal: () => render().props.children.find((child: any) => child?.type === 'PasswordPromptModal') };
 }
+
+test('Test password matches exactly and the local match never commits to the official store', async () => {
+  assert.equal(await testSession.acceptsTestPassword('teste123'), true);
+  for (const wrong of ['Teste123', 'teste 123', 'teste123 ']) assert.equal(await testSession.acceptsTestPassword(wrong), false);
+  const app = harness(false, true);
+  const official = structuredClone(app.savedState());
+  const actions = app.render().props.value;
+  actions.startInitialGame();
+  actions.addGoal('B');
+  actions.confirmMatchResult();
+  assert.equal(await actions.checkPreviousMatchOnDay(), true);
+  actions.endDay();
+  const closed = app.render().props.value.state;
+  assert.equal(closed.dayActive, false);
+  assert.equal(closed.matchHistory.length, 1);
+  assert.equal(closed.lastMatchResult.teamB.score, 1);
+  actions.clearAllHistories();
+  assert.equal(app.render().props.value.state.matchHistory.length, 0);
+  assert.equal(app.writes.length, 0);
+  assert.deepEqual(app.savedState(), official);
+});
 
 test('Both start-day entry points use a handler that requires password before writing', async () => {
   const app = harness();

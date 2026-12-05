@@ -11,7 +11,8 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 export const Header: React.FC = () => {
-  const { state, syncStatus, startDay, endDay } = useApp();
+  const { state, syncStatus, startDay, endDay, testMode, switchMode } = useApp();
+  const [showModePrompt, setShowModePrompt] = useState(false);
   const [showPasswordPrompt, setShowPasswordPrompt] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showEndDayConfirm, setShowEndDayConfirm] = useState(false);
@@ -50,7 +51,8 @@ export const Header: React.FC = () => {
   };
 
   const handleOpenSettingsClick = () => {
-    setShowPasswordPrompt(true);
+    if (testMode) setShowSettings(true);
+    else setShowPasswordPrompt(true);
   };
 
   const handlePasswordSuccess = () => {
@@ -94,7 +96,7 @@ export const Header: React.FC = () => {
             )}
 
             {/* Cloud Sync Status */}
-            {syncStatus === 'synced' && (
+            {!testMode && syncStatus === 'synced' && (
               <div
                 className="text-[11px] text-emerald-400 bg-emerald-950/70 border border-emerald-800/60 px-2 py-1 rounded-full flex items-center gap-1.5"
                 title="Sincronizado com a nuvem"
@@ -103,7 +105,7 @@ export const Header: React.FC = () => {
                 <span className="hidden md:inline font-medium">Sincronizado</span>
               </div>
             )}
-            {syncStatus === 'syncing' && (
+            {!testMode && syncStatus === 'syncing' && (
               <div
                 className="text-[11px] text-amber-400 bg-amber-950/70 border border-amber-800/60 px-2 py-1 rounded-full flex items-center gap-1.5 animate-pulse"
                 title="Sincronizando dados..."
@@ -163,13 +165,23 @@ export const Header: React.FC = () => {
             <button
               onClick={handleOpenSettingsClick}
               className="grid size-9 place-items-center text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-lg border border-slate-700 transition-colors"
-              title="Configurações (Requer Senha)"
+              title={testMode ? 'Configurações de teste' : 'Configurações (Requer Senha)'}
             >
               <SettingsIcon size={16} />
             </button>
           </div>
         </div>
+        <div className="mx-auto mt-2 flex max-w-6xl items-center justify-end gap-3 text-xs">
+          {testMode && <strong className="mr-auto text-amber-300">Modo de teste · Somente nesta aba</strong>}
+          <button className="rounded-lg border border-amber-700/60 px-3 py-1.5 font-medium text-amber-300 hover:bg-amber-950" onClick={() => setShowModePrompt(true)}>
+            {testMode ? 'Sair do teste' : 'Modo de teste'}
+          </button>
+        </div>
       </header>
+
+      {showModePrompt && (testMode
+        ? <ConfirmModal title="Sair do modo de teste?" message="As partidas de teste desta aba serão descartadas e você voltará à Quadra oficial." confirmLabel="Sair do teste" cancelLabel="Continuar testando" onConfirm={switchMode} onClose={() => setShowModePrompt(false)} />
+        : <PasswordPromptModal testAccess title="Entrar no modo de teste" description="Digite a senha de teste para abrir um dia com jogadores de demonstração. Os resultados ficam apenas nesta aba." onSuccess={() => { setShowModePrompt(false); switchMode(); }} onClose={() => setShowModePrompt(false)} />)}
 
       {showPasswordPrompt && (
         <PasswordPromptModal

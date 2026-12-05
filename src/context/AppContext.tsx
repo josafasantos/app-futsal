@@ -18,12 +18,15 @@ import { commitPelada, hasPreviousMatchOnDay, subscribePelada } from '../data/pe
 import { mergeCachedHistory, readAppState } from '../utils/state';
 import { isSessionUnlocked } from '../auth';
 import { PasswordPromptModal } from '../components/PasswordPromptModal';
+import { newTestDay, TEST_SESSION_KEY } from '../data/testSession';
 
 const STORAGE_KEY = 'app_futsal_state_v1';
 
 export type SyncStatus = 'synced' | 'syncing' | 'offline' | 'error';
 
 interface AppContextType {
+  testMode: boolean;
+  switchMode: () => void;
   state: AppState;
   activeTab: 'court' | 'queue' | 'presence' | 'reports' | 'rules';
   syncStatus: SyncStatus;
@@ -62,10 +65,10 @@ interface AppContextType {
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
-export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+export const AppProvider: React.FC<{ children: ReactNode; testMode: boolean; onModeChange: (active: boolean) => void }> = ({ children, testMode, onModeChange }) => {
   const [state, setState] = useState<AppState>(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
+      const saved = testMode ? sessionStorage.getItem(TEST_SESSION_KEY) : localStorage.getItem(STORAGE_KEY);
       if (saved) return readAppState(JSON.parse(saved));
     } catch (error) { console.warn('Dados locais inválidos:', error); }
     return getInitialState();
@@ -85,6 +88,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   stateRef.current = state;
 
   useEffect(() => {
+    if (testMode) return;
     const persist = () => {
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
       catch { setError('Não foi possível salvar uma cópia neste aparelho.'); }
@@ -92,9 +96,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const timeout = window.setTimeout(persist, 400);
     window.addEventListener('pagehide', persist);
     return () => { window.clearTimeout(timeout); window.removeEventListener('pagehide', persist); };
-  }, [state]);
+  }, [state, testMode]);
 
   useEffect(() => {
+    if (testMode) return;
     let previousSnapshot: AppState | undefined;
     return subscribePelada((data, fromCache, historyReady) => {
       cached.current = fromCache;
@@ -117,7 +122,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }, undefined, setHistoryActive => {
       historySubscription.current = setHistoryActive;
     });
-  }, []);
+  }, [testMode]);
 
   useEffect(() => {
     historySubscription.current(activeTab === 'reports');
@@ -125,14 +130,39 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   }, [activeTab]);
 
   const requestAdmin = (title: string, run: () => void, always = false) => {
-    if (!always && isSessionUnlocked()) run();
+    if (testMode || (!always && isSessionUnlocked())) run();
     else setAdminAction({ title, run });
   };
 
-  const checkPreviousMatchOnDay = () => hasPreviousMatchOnDay(stateRef.current);
+  const switchMode = () => {
+    try {
+      if (testMode) sessionStorage.removeItem(TEST_SESSION_KEY);
+      else {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(stateRef.current));
+        sessionStorage.setItem(TEST_SESSION_KEY, JSON.stringify(newTestDay()));
+      }
+      onModeChange(!testMode);
+    } catch { setError('Não foi possível trocar de ambiente. Verifique o armazenamento do navegador.'); }
+  };
+
+  const checkPreviousMatchOnDay = () => {
+    const current = stateRef.current;
+    return testMode ? Promise.resolve(current.matchHistory.some(match => match.dayId === current.dayId))
+      : hasPreviousMatchOnDay(current);
+  };
 
   const updateAndSync = (updater: (prev: AppState) => AppState,
     options: { admin?: boolean; clearHistory?: boolean; matchId?: string | null } = {}) => {
+    if (testMode) {
+      try {
+        const next = readAppState(updater(stateRef.current));
+        sessionStorage.setItem(TEST_SESSION_KEY, JSON.stringify(next));
+        stateRef.current = next;
+        setState(next);
+        setError('');
+      } catch (error) { setError(error instanceof Error ? error.message : 'Não foi possível salvar a simulação.'); }
+      return;
+    }
     if (options.admin && !isSessionUnlocked()) {
       requestAdmin('Autorização de administrador', () => updateAndSync(updater, options));
       return;
@@ -495,6 +525,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   return (
     <AppContext.Provider
       value={{
+        testMode,
+        switchMode,
         state,
         activeTab,
         syncStatus,

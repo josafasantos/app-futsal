@@ -20,6 +20,7 @@ import { playersInAlphabeticalOrder } from '../utils/domain';
 export const PresenceView: React.FC = () => {
   const {
     state,
+    testMode,
     registerPlayer,
     editPlayer,
     togglePlayerInactive,
@@ -48,7 +49,8 @@ export const PresenceView: React.FC = () => {
 
   const handleOpenManageClick = () => {
     setPendingEdit(null);
-    setShowPasswordPrompt(true);
+    if (testMode) { setEditingId(null); setShowManageModal(true); }
+    else setShowPasswordPrompt(true);
   };
 
   const handlePasswordSuccess = () => {
@@ -73,6 +75,12 @@ export const PresenceView: React.FC = () => {
   };
 
   const handleStartEdit = (id: string, name: string, nickname?: string) => {
+    if (testMode) {
+      setEditingId(id);
+      setEditName(name);
+      setEditNickname(nickname || '');
+      return;
+    }
     setPendingEdit({ id, name, nickname });
     setShowPasswordPrompt(true);
   };

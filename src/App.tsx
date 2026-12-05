@@ -1,4 +1,5 @@
-import React, { lazy, Suspense, useEffect } from 'react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
+import { TEST_SESSION_KEY } from './data/testSession';
 import { AppProvider, useApp } from './context/AppContext';
 import { Header } from './components/Header';
 import { Navigation } from './components/Navigation';
@@ -38,8 +39,12 @@ const MainContent: React.FC = () => {
 };
 
 export const App: React.FC = () => {
+  const [testMode, setTestMode] = useState(() => {
+    try { return sessionStorage.getItem(TEST_SESSION_KEY) !== null; }
+    catch { return false; }
+  });
   return (
-    <AppProvider>
+    <AppProvider key={testMode ? 'test' : 'official'} testMode={testMode} onModeChange={setTestMode}>
       <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] selection:bg-emerald-500 selection:text-white">
         <Header />
         <div className="flex-1">
