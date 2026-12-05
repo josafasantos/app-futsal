@@ -34,11 +34,16 @@ export function isAttendance(v: unknown): v is DayAttendanceRecord {
 export function mergeCachedHistory(cached: AppState, live: AppState): AppState {
   if ((cached.historyEpoch ?? 'legacy') !== (live.historyEpoch ?? 'legacy')) return live;
 
+  const sameMatchHistory = cached.matchHistory === live.matchHistory || JSON.stringify(cached.matchHistory) === JSON.stringify(live.matchHistory);
+  const sameAttendanceHistory = cached.attendanceHistory === live.attendanceHistory || JSON.stringify(cached.attendanceHistory) === JSON.stringify(live.attendanceHistory);
+  if (sameMatchHistory && sameAttendanceHistory && cached.lastMatchResult?.id === live.lastMatchResult?.id) return live;
+
   return {
     ...live,
-    matchHistory: [...new Map([...cached.matchHistory, ...live.matchHistory].map(match => [match.id, match])).values()]
+    lastMatchResult: live.lastMatchResult ?? cached.lastMatchResult ?? null,
+    matchHistory: sameMatchHistory ? cached.matchHistory : [...new Map([...cached.matchHistory, ...live.matchHistory].map(match => [match.id, match])).values()]
       .sort((a, b) => b.timestamp - a.timestamp),
-    attendanceHistory: [...new Map([...cached.attendanceHistory, ...live.attendanceHistory]
+    attendanceHistory: sameAttendanceHistory ? cached.attendanceHistory : [...new Map([...cached.attendanceHistory, ...live.attendanceHistory]
       .map(record => [record.dayId, record])).values()]
       .sort((a, b) => b.dayId.localeCompare(a.dayId))
   };
@@ -62,7 +67,8 @@ export function readAppState(value: unknown): AppState {
         (p.inactive === undefined || typeof p.inactive === 'boolean')) ||
       !confirmed(v.preparedConfirmed) || !confirmed(v.dayConfirmed) || !list(v.presentPlayers, present) ||
       (v.dayAttendees !== undefined && !list(v.dayAttendees, present)) || !ids(v.queue) || !ids(v.hasPlayedToday) ||
-      !validMatch || !list(v.matchHistory, isMatchResult) || !list(v.attendanceHistory, isAttendance) || !text(v.rules) ||
+      !validMatch || !list(v.matchHistory, isMatchResult) || !list(v.attendanceHistory, isAttendance) ||
+      (v.lastMatchResult !== undefined && v.lastMatchResult !== null && !isMatchResult(v.lastMatchResult)) || !text(v.rules) ||
       (v.historyEpoch !== undefined && !text(v.historyEpoch)) || !object(settings) ||
       ![4, 5, 6].includes(settings.teamSize as number) || !integer(settings.matchDurationMinutes) ||
       settings.matchDurationMinutes < 5 || settings.matchDurationMinutes > 20 ||

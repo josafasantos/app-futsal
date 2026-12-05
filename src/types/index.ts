@@ -91,6 +91,7 @@ export interface AppSettings {
 
 export interface AppState {
   historyEpoch?: string;
+  lastMatchResult?: MatchResult | null;
   dayActive: boolean;
   dayId: string | null;
   players: Record<string, Player>;

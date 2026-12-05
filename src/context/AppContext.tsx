@@ -471,7 +471,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     updateAndSync(prev => ({
       ...prev,
       matchHistory: [],
-      attendanceHistory: []
+      attendanceHistory: [],
+      lastMatchResult: null
     }), { admin: true, clearHistory: true });
   };
 

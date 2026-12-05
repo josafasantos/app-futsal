@@ -20,6 +20,7 @@ export function MatchResultModal({ onClose }: { onClose: () => void }) {
   const needsPreviousMatchCheck = Boolean(match && match.isFirstMatch === undefined &&
     match.teamA.score === match.teamB.score && match.teamA.consecutiveMatches === 0 && match.teamB.consecutiveMatches === 0);
   const [previousMatchExists, setPreviousMatchExists] = useState<boolean | null>(null);
+  const [previousMatchCheckAttempt, setPreviousMatchCheckAttempt] = useState(0);
 
   useEffect(() => {
     const element = dialog.current;
@@ -40,7 +41,7 @@ export function MatchResultModal({ onClose }: { onClose: () => void }) {
       if (active) setPreviousMatchExists(null);
     });
     return () => { active = false; };
-  }, [match?.id, needsPreviousMatchCheck]);
+  }, [match?.id, needsPreviousMatchCheck, previousMatchCheckAttempt]);
 
   if (!match) return null;
   const penaltyRequired = requiresPenaltyDecision(state, previousMatchExists ?? undefined);
@@ -92,7 +93,7 @@ export function MatchResultModal({ onClose }: { onClose: () => void }) {
           </div>
 
           {waitingForHistory ? (
-            <p role="status" className="text-xs text-slate-400">Conecte-se para conferir se já houve uma partida neste dia.</p>
+            <p role="status" className="text-xs text-slate-400">Conecte-se para conferir se já houve uma partida neste dia. <button type="button" className="underline" onClick={() => setPreviousMatchCheckAttempt(value => value + 1)}>Tentar de novo</button></p>
           ) : penaltyRequired ? (
             <fieldset className="grid grid-cols-2 gap-2">
               <legend className="mb-2 text-sm font-semibold text-amber-300">Quem venceu nos pênaltis?</legend>

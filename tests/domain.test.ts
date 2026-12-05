@@ -506,6 +506,7 @@ test('A player replaced before their first game rejoins the priority group after
   const first = activeDay(12);
   first.currentMatch!.teamA.score = 1;
   const state = finishCurrentMatch(first);
+  assert.equal(state.lastMatchResult?.id, state.matchHistory[0].id);
   const match = state.currentMatch!;
   const outgoing = match.teamB.playerIds[0];
   const queue = insertIntoQueueWithPriority(state.queue, 'p13', state.hasPlayedToday);

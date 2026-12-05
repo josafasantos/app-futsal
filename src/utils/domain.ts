@@ -75,6 +75,7 @@ export function getInitialState(): AppState {
     currentMatch: null,
     matchHistory: [],
     attendanceHistory: [],
+    lastMatchResult: null,
     rules: DEFAULT_RULES,
     settings: {
       teamSize: 5,
@@ -353,6 +354,7 @@ export function finishCurrentMatch(
   return {
     ...state,
     currentMatch: nextMatch,
+    lastMatchResult: resultRecord,
     queue: plan.pool.filter(id => !chosen.has(id)),
     hasPlayedToday: [...new Set([...state.hasPlayedToday, ...resultRecord.teamA.playerIds, ...resultRecord.teamB.playerIds])],
     matchHistory: [resultRecord, ...state.matchHistory]

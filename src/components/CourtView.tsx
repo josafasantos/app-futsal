@@ -67,7 +67,7 @@ export const CourtView: React.FC = () => {
 
   // Case 1: Day is closed
   if (!state.dayActive) {
-    const lastMatch = state.matchHistory.reduce<(typeof state.matchHistory)[number] | undefined>(
+    const lastMatch = state.lastMatchResult ?? state.matchHistory.reduce<(typeof state.matchHistory)[number] | undefined>(
       (latest, result) => !latest || result.timestamp > latest.timestamp ? result : latest,
       undefined
     );
