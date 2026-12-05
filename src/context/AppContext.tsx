@@ -95,11 +95,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   }, [state]);
 
   useEffect(() => {
+    let previousSnapshot: AppState | undefined;
     return subscribePelada((data, fromCache, historyReady) => {
       cached.current = fromCache;
-      const merged = mergeCachedHistory(stateRef.current, data);
-      stateRef.current = merged;
-      setState(merged);
+      if (previousSnapshot !== data) {
+        const merged = mergeCachedHistory(stateRef.current, data, previousSnapshot);
+        previousSnapshot = data;
+        stateRef.current = merged;
+        setState(merged);
+      }
       setHistoryLoading(activeTabRef.current === 'reports' && !historyReady);
       setSyncStatus(pending.current ? 'syncing' : fromCache ? 'offline' : 'synced');
     }, error => {

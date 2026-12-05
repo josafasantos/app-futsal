@@ -21,6 +21,13 @@ export function MatchResultModal({ onClose }: { onClose: () => void }) {
     match.teamA.score === match.teamB.score && match.teamA.consecutiveMatches === 0 && match.teamB.consecutiveMatches === 0);
   const [previousMatchExists, setPreviousMatchExists] = useState<boolean | null>(null);
   const [previousMatchCheckAttempt, setPreviousMatchCheckAttempt] = useState(0);
+  const [checkFailed, setCheckFailed] = useState(false);
+  useEffect(() => {
+    if (!needsPreviousMatchCheck) return;
+    const retry = () => setPreviousMatchCheckAttempt(value => value + 1);
+    window.addEventListener('online', retry);
+    return () => window.removeEventListener('online', retry);
+  }, [needsPreviousMatchCheck]);
 
   useEffect(() => {
     const element = dialog.current;
@@ -35,10 +42,14 @@ export function MatchResultModal({ onClose }: { onClose: () => void }) {
     }
     let active = true;
     setPreviousMatchExists(null);
+    setCheckFailed(false);
     void checkPreviousMatchRef.current().then(result => {
-      if (active) setPreviousMatchExists(result);
+      if (active) {
+        setPreviousMatchExists(result);
+        setCheckFailed(result === null);
+      }
     }, () => {
-      if (active) setPreviousMatchExists(null);
+      if (active) setCheckFailed(true);
     });
     return () => { active = false; };
   }, [match?.id, needsPreviousMatchCheck, previousMatchCheckAttempt]);
@@ -93,7 +104,9 @@ export function MatchResultModal({ onClose }: { onClose: () => void }) {
           </div>
 
           {waitingForHistory ? (
-            <p role="status" className="text-xs text-slate-400">Conecte-se para conferir se já houve uma partida neste dia. <button type="button" className="underline" onClick={() => setPreviousMatchCheckAttempt(value => value + 1)}>Tentar de novo</button></p>
+            <p role="status" className="text-xs text-slate-400">{checkFailed
+              ? <>Não foi possível conferir as partidas do dia. <button type="button" className="underline" onClick={() => setPreviousMatchCheckAttempt(value => value + 1)}>Tentar de novo</button></>
+              : 'Conferindo as partidas do dia…'}</p>
           ) : penaltyRequired ? (
             <fieldset className="grid grid-cols-2 gap-2">
               <legend className="mb-2 text-sm font-semibold text-amber-300">Quem venceu nos pênaltis?</legend>

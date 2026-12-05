@@ -31,12 +31,12 @@ export function isAttendance(v: unknown): v is DayAttendanceRecord {
     list(v.confirmedPlayers, person) && list(v.presentPlayers, person);
 }
 
-export function mergeCachedHistory(cached: AppState, live: AppState): AppState {
+export function mergeCachedHistory(cached: AppState, live: AppState, previousSnapshot?: AppState): AppState {
   if ((cached.historyEpoch ?? 'legacy') !== (live.historyEpoch ?? 'legacy')) return live;
 
-  const sameMatchHistory = cached.matchHistory === live.matchHistory || JSON.stringify(cached.matchHistory) === JSON.stringify(live.matchHistory);
-  const sameAttendanceHistory = cached.attendanceHistory === live.attendanceHistory || JSON.stringify(cached.attendanceHistory) === JSON.stringify(live.attendanceHistory);
-  if (sameMatchHistory && sameAttendanceHistory && cached.lastMatchResult?.id === live.lastMatchResult?.id) return live;
+  if (live === cached || (previousSnapshot && live === previousSnapshot)) return cached;
+  const sameMatchHistory = live.matchHistory === previousSnapshot?.matchHistory || live.matchHistory.length === 0;
+  const sameAttendanceHistory = live.attendanceHistory === previousSnapshot?.attendanceHistory || live.attendanceHistory.length === 0;
 
   return {
     ...live,

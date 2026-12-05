@@ -14,6 +14,10 @@ test('A live snapshot preserves the full offline history within its epoch', () =
 
   const live = { ...cached, matchHistory: [], attendanceHistory: [] };
   const merged = mergeCachedHistory(cached, live);
+  assert.equal(mergeCachedHistory(merged, live, live), merged);
+  const next = mergeCachedHistory(merged, { ...live }, live);
+  assert.equal(next.matchHistory, merged.matchHistory);
+  assert.equal(next.attendanceHistory, merged.attendanceHistory);
   assert.equal(merged.matchHistory.length, cached.matchHistory.length);
   assert.equal(merged.matchHistory[0].id, cached.matchHistory[0].id);
   assert.equal(mergeCachedHistory(cached, cached), cached);

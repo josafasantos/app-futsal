@@ -28,7 +28,7 @@ service cloud.firestore {
           'presentPlayers', 'queue', 'hasPlayedToday', 'currentMatch', 'matchHistory', 'attendanceHistory', 'rules']) &&
         d.keys().hasOnly(['dayActive', 'dayId', 'players', 'settings', 'preparedConfirmed', 'dayConfirmed',
           'presentPlayers', 'dayAttendees', 'queue', 'hasPlayedToday', 'currentMatch', 'matchHistory',
-          'attendanceHistory', 'rules', 'historyEpoch']) &&
+          'attendanceHistory', 'rules', 'historyEpoch', 'lastMatchResult']) &&
         d.dayActive is bool && (d.dayActive ? d.dayId is string : d.dayId == null) &&
         d.players is map && d.players.size() <= 200 && d.settings is map &&
         d.settings.keys().hasOnly(['teamSize', 'matchDurationMinutes', 'maxConsecutiveMatches', 'maxConfirmed']) &&
@@ -51,11 +51,24 @@ service cloud.firestore {
       allow list, write: if false;
     }
     match /peladas/current {
+      function validLastResultChange() {
+        let before = resource.data;
+        let after = request.resource.data;
+        let result = after.get('lastMatchResult', null);
+        return result == before.get('lastMatchResult', null) ||
+          (result == null && admin()) ||
+          (result is map && before.currentMatch != null &&
+            result.id == before.currentMatch.id && result.dayId == before.dayId &&
+            (after.currentMatch == null || after.currentMatch.id != result.id) &&
+            result.teamA.score == before.currentMatch.teamA.score &&
+            result.teamB.score == before.currentMatch.teamB.score &&
+            getAfter(/databases/$(database)/documents/peladas/current/history/$(before.get('historyEpoch', 'legacy') + '_match_' + result.id)).data.record == result);
+      }
       allow read: if true;
-      allow create: if admin() && validState(request.resource.data);
-      allow update: if validState(request.resource.data) && (admin() ||
+      allow create: if admin() && validState(request.resource.data) && request.resource.data.get('lastMatchResult', null) == null;
+      allow update: if validState(request.resource.data) && validLastResultChange() && (admin() ||
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'preparedConfirmed', 'dayConfirmed', 'presentPlayers', 'dayAttendees', 'queue', 'hasPlayedToday', 'currentMatch'
+          'preparedConfirmed', 'dayConfirmed', 'presentPlayers', 'dayAttendees', 'queue', 'hasPlayedToday', 'currentMatch', 'lastMatchResult'
         ]));
       allow delete: if false;
       match /history/{recordId} {

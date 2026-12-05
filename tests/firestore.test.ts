@@ -194,11 +194,15 @@ test('Two devices confirming the same match archive it exactly once', async () =
 test('Public match completion archives atomically, without growing the live document', async () => {
   const ref = doc(guest, 'peladas', 'current');
   const saved = readAppState((await getDoc(ref)).data());
+  const proposed = finishCurrentMatch(saved, 'A');
+  await assertFails(updateDoc(ref, { lastMatchResult: proposed.lastMatchResult }));
+  await assertFails(updateDoc(ref, { currentMatch: proposed.currentMatch, lastMatchResult: proposed.lastMatchResult }));
   await assertSucceeds(commitPelada(saved, prev => finishCurrentMatch(prev, 'A'), { matchId: saved.currentMatch!.id }, guest));
   assert.deepEqual((await getDoc(ref)).data()!.matchHistory, []);
   const archives = await getDocs(collection(admin, 'peladas', 'current', 'history'));
   assert.equal(archives.size, 1);
   assert.equal(archives.docs[0].data().record.id, saved.currentMatch!.id);
+  assert.deepEqual((await getDoc(ref)).data()!.lastMatchResult, archives.docs[0].data().record);
   await assertFails(updateDoc(doc(guest, archives.docs[0].ref.path), { kind: 'tampered' }));
 });
 
