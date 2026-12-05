@@ -1,5 +1,15 @@
 {
   "projects": {
     "default": "app-futsal-5693e"
-  }
+  },
+  "targets": {
+    "app-futsal-5693e": {
+      "hosting": {
+        "app": [
+          "app-futsal-5693e"
+        ]
+      }
+    }
+  },
+  "etags": {}
 }
