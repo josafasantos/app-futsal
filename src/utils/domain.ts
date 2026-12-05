@@ -1,4 +1,4 @@
-import type { AppState, CurrentMatch, MatchResult, Player, Team } from '../types/index.ts';
+import type { AppState, CurrentMatch, MatchResult, Player } from '../types/index.ts';
 
 export function getCourtSides(match: CurrentMatch) {
   const color = (name: string) => name.toLowerCase().includes('azul') ? 'blue'
@@ -22,7 +22,7 @@ export const DEFAULT_RULES = `REGRAS DA PELADA DE FUTSAL
 
 1. CRITÉRIO DE JOGOS E RODÍZIO
 - No primeiro jogo: o vencedor fica e o perdedor sai. Se empatar, é decidido no pênalti (quem vencer os pênaltis fica).
-- Nas vitórias seguintes, a equipe vencedora permanece até o limite configurado de jogos consecutivos.
+- A cada rodízio, um time permanece e o outro entra da fila. Se o vencedor atingir o limite de partidas, ele sai e o adversário permanece.
 - Depois do primeiro jogo do dia, o empate termina sem pênaltis. Quem completou 2 jogos consecutivos sai. Quem jogou menos permanece.
 - Quem sai vai individualmente para o fim da fila na ordem de escalação.
 
@@ -246,20 +246,17 @@ export function planNextMatch(state: AppState, penaltyWinner?: 'A' | 'B', previo
   const penalty = requiresPenaltyDecision(state, previousMatchExists);
   const win = blueTeam.score === redTeam.score ? undefined : blueTeam.score > redTeam.score ? blue : red;
   const winningSide = win ?? (penalty ? penaltyWinner ?? blue : undefined);
-  const stays = (team: Team, side: 'A' | 'B') => {
-    const played = team.consecutiveMatches + 1;
-    return winningSide ? side === winningSide && played < maxConsecutiveMatches : played < 2;
-  };
-  const blueStays = stays(blueTeam, blue);
-  const redStays = stays(redTeam, red);
-  const exiting = [
-    ...(!blueStays ? [blueTeam] : []),
-    ...(!redStays ? [redTeam] : [])
-  ].sort((a, b) => b.consecutiveMatches - a.consecutiveMatches);
-  const rotationQueue = [...state.queue, ...exiting.flatMap(team => team.playerIds)];
+  let stayingSide = winningSide ?? (blueTeam.consecutiveMatches <= redTeam.consecutiveMatches ? blue : red);
+  const preferredTeam = stayingSide === blue ? blueTeam : redTeam;
+  if (preferredTeam.consecutiveMatches + 1 >= maxConsecutiveMatches) {
+    stayingSide = stayingSide === blue ? red : blue;
+  }
+  const blueStays = stayingSide === blue;
+  const redStays = !blueStays;
+  const exiting = blueStays ? redTeam : blueTeam;
+  const rotationQueue = [...state.queue, ...exiting.playerIds];
   const bluePlayers = blueStays ? blueTeam.playerIds : rotationQueue.slice(0, teamSize);
-  const redStart = blueStays ? 0 : teamSize;
-  const redPlayers = redStays ? redTeam.playerIds : rotationQueue.slice(redStart, redStart + teamSize);
+  const redPlayers = redStays ? redTeam.playerIds : rotationQueue.slice(0, teamSize);
 
   return {
     matchId: match.id,

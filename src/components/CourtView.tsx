@@ -20,6 +20,10 @@ import { QueueSubstitutionModal } from './QueueSubstitutionModal';
 import { PlayerSwapModal } from './PlayerSwapModal';
 import { MatchResultModal } from './MatchResultModal';
 
+function teamMatchLabel(completed: number) {
+  return ['Primeiro jogo', 'Segunda partida', 'Terceira partida'][completed] ?? `${completed + 1}ª partida`;
+}
+
 export const CourtView: React.FC = () => {
   const {
     state,
@@ -232,7 +236,7 @@ export const CourtView: React.FC = () => {
               </h3>
             </div>
             <div className={`self-center ${themeA.badge} border text-[10px] sm:text-[11px] px-1.5 sm:px-2 py-0.5 rounded-full font-medium`}>
-              {`${blueTeam.consecutiveMatches + 1}º jogo consecutivo`}
+              {teamMatchLabel(blueTeam.consecutiveMatches)}
             </div>
 
             <div className={`text-5xl sm:text-6xl font-black ${themeA.scoreColor} tracking-tight py-1 font-mono`}>
@@ -313,7 +317,7 @@ export const CourtView: React.FC = () => {
               </h3>
             </div>
             <div className={`self-center ${themeB.badge} border text-[10px] sm:text-[11px] px-1.5 sm:px-2 py-0.5 rounded-full font-medium`}>
-              {`${redTeam.consecutiveMatches + 1}º jogo consecutivo`}
+              {teamMatchLabel(redTeam.consecutiveMatches)}
             </div>
 
             <div className={`text-5xl sm:text-6xl font-black ${themeB.scoreColor} tracking-tight py-1 font-mono`}>

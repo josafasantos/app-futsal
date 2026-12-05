@@ -212,6 +212,34 @@ test('Three-game limit keeps the winner until its third game', () => {
   assert.ok(original.every(id => state.queue.includes(id)));
 });
 
+test('Both teams debut and exactly one stays after every result for either match limit', () => {
+  for (const limit of [2, 3] as const) {
+    const initial = activeDay(20);
+    initial.settings.maxConsecutiveMatches = limit;
+    assert.equal(initial.currentMatch!.teamA.consecutiveMatches, 0);
+    assert.equal(initial.currentMatch!.teamB.consecutiveMatches, 0);
+    const outcomes = [[1, 0], [0, 1], [0, 0]];
+    const checkRotation = (state: typeof initial, remaining: number) => {
+      if (!remaining) return;
+      for (const [a, b] of outcomes) {
+        const match = state.currentMatch!;
+        const scored = { ...state, currentMatch: { ...match, teamA: { ...match.teamA, score: a }, teamB: { ...match.teamB, score: b } } };
+        const next = finishCurrentMatch(scored, match.isFirstMatch && a === b ? 'B' : undefined);
+        const staying = next.currentMatch!.teamA.consecutiveMatches ? 'teamA' : 'teamB';
+        const entering = staying === 'teamA' ? 'teamB' : 'teamA';
+        assert.equal(next.currentMatch![staying].consecutiveMatches, match[staying].consecutiveMatches + 1);
+        assert.ok(next.currentMatch![staying].consecutiveMatches < limit);
+        assert.equal(next.currentMatch![entering].consecutiveMatches, 0);
+        assert.deepEqual(next.currentMatch![staying].playerIds, match[staying].playerIds);
+        assert.deepEqual(next.currentMatch![entering].playerIds, state.queue.slice(0, state.settings.teamSize));
+        assert.deepEqual(next.queue.slice(-state.settings.teamSize), match[entering].playerIds);
+        checkRotation(next, remaining - 1);
+      }
+    };
+    checkRotation(initial, 4);
+  }
+});
+
 test('Initial Match: draws 2 teams of size 5 when 10+ present, remainder to queue', () => {
   const state = getInitialState();
   state.dayActive = true;
@@ -382,13 +410,18 @@ test('A later draw offers no penalties even when both lineups just entered', () 
   const state = activeDay(20);
   state.currentMatch!.teamB.score = 1;
   const second = finishCurrentMatch(state);
+  const challenger = second.currentMatch!.teamA.playerIds;
+  const nextInLine = second.queue.slice(0, second.settings.teamSize);
   second.currentMatch!.teamB.score = 1;
   const third = finishCurrentMatch(second);
-  assert.equal(third.currentMatch!.teamA.consecutiveMatches, 0);
+  assert.deepEqual(third.currentMatch!.teamA.playerIds, challenger);
+  assert.deepEqual(third.currentMatch!.teamB.playerIds, nextInLine);
+  assert.equal(third.currentMatch!.teamA.consecutiveMatches, 1);
   assert.equal(third.currentMatch!.teamB.consecutiveMatches, 0);
   assert.equal(requiresPenaltyDecision(third), false);
 
-  const oldMatch = { ...third.currentMatch! };
+  // Legacy rotations could replace both teams when the winner reached the limit.
+  const oldMatch = { ...third.currentMatch!, teamA: { ...third.currentMatch!.teamA, consecutiveMatches: 0 } };
   delete oldMatch.isFirstMatch;
   assert.equal(requiresPenaltyDecision({ ...third, currentMatch: oldMatch }), false);
   assert.equal(requiresPenaltyDecision({ ...third, currentMatch: oldMatch, matchHistory: [] }), false,
@@ -407,14 +440,13 @@ test('A later draw offers no penalties even when both lineups just entered', () 
   }, true);
   assert.ok(finalized.matchHistory.length > 0);
 
-  const fourth = finishCurrentMatch(third, 'B');
-  assert.deepEqual(fourth.currentMatch!.teamA.playerIds, third.currentMatch!.teamA.playerIds);
+  const fourth = finishCurrentMatch(third);
+  assert.deepEqual(fourth.currentMatch!.teamA.playerIds, third.queue.slice(0, third.settings.teamSize));
   assert.deepEqual(fourth.currentMatch!.teamB.playerIds, third.currentMatch!.teamB.playerIds);
-  assert.deepEqual(fourth.queue, third.queue);
   assert.equal(fourth.matchHistory[0].winner, 'DRAW');
 
   const fifth = finishCurrentMatch(fourth);
-  assert.equal(fifth.currentMatch!.teamA.consecutiveMatches, 0);
+  assert.equal(fifth.currentMatch!.teamA.consecutiveMatches, 1);
   assert.equal(fifth.currentMatch!.teamB.consecutiveMatches, 0);
 });
 
@@ -452,24 +484,25 @@ test('The reviewed lineup is saved without affecting the archived game or losing
   assert.throws(() => finishCurrentMatch(state, undefined, { ...selection, red: ['absent', ...selection.red.slice(1)] }), /indisponíveis/);
 });
 
-test('Both lineups remain editable after a draw where both teams stay', () => {
+test('A legacy draw with equal counts keeps one team and both lineups remain editable', () => {
   const state = activeDay(12);
   const match = state.currentMatch!;
   match.isFirstMatch = false;
   const plan = planNextMatch(state)!;
-  assert.ok(plan.blue.stays && plan.red.stays);
+  assert.ok(plan.blue.stays && !plan.red.stays);
 
   const [blueSwap, blueOut, ...blueRest] = plan.blue.playerIds;
   const [redSwap, redOut, ...redRest] = plan.red.playerIds;
-  const blue = [redSwap, state.queue[0], ...blueRest];
-  const red = [blueSwap, state.queue[1], ...redRest];
+  const reserves = plan.pool.filter(id => !plan.blue.playerIds.includes(id) && !plan.red.playerIds.includes(id));
+  const blue = [redSwap, reserves[0], ...blueRest];
+  const red = [blueSwap, reserves[1], ...redRest];
   const saved = finishCurrentMatch(state, undefined, { plan, blue, red });
 
   assert.deepEqual(saved.currentMatch!.teamA.playerIds, blue);
   assert.deepEqual(saved.currentMatch!.teamB.playerIds, red);
   assert.equal(saved.currentMatch!.teamA.consecutiveMatches, 1);
-  assert.equal(saved.currentMatch!.teamB.consecutiveMatches, 1);
-  assert.deepEqual(saved.queue, [blueOut, redOut]);
+  assert.equal(saved.currentMatch!.teamB.consecutiveMatches, 0);
+  assert.deepEqual(saved.queue, [redOut, blueOut]);
   assert.deepEqual(saved.matchHistory[0].teamA.playerIds, match.teamA.playerIds);
   assert.deepEqual(saved.matchHistory[0].teamB.playerIds, match.teamB.playerIds);
 });
