@@ -5,6 +5,7 @@ import {
   insertIntoQueueWithPriority,
   startInitialMatch,
   finishCurrentMatch,
+  setTimerRunning,
   planNextMatch,
   requiresPenaltyDecision,
   substituteCourtPlayer,
@@ -15,6 +16,21 @@ import {
   removePlayerPresence,
   playersInAlphabeticalOrder
 } from '../src/utils/domain.ts';
+
+test('Timer start and pause commands are idempotent across concurrent devices', () => {
+  const initial = activeDay(12);
+  const started = setTimerRunning(initial, true, 1_000);
+  const duplicateStart = setTimerRunning(started, true, 5_000);
+  assert.equal(duplicateStart, started);
+  assert.equal(duplicateStart.currentMatch!.timer.lastStartedAt, 1_000);
+
+  const paused = setTimerRunning(duplicateStart, false, 6_500);
+  const duplicatePause = setTimerRunning(paused, false, 9_000);
+  assert.equal(duplicatePause, paused);
+  assert.equal(paused.currentMatch!.timer.isRunning, false);
+  assert.equal(paused.currentMatch!.timer.accumulatedSeconds, 5);
+  assert.equal(paused.currentMatch!.timer.lastStartedAt, null);
+});
 
 test('Presence list sorts by name even after Firestore reorders the map after check-in', () => {
   const state = getInitialState();
@@ -375,6 +391,21 @@ test('A later draw offers no penalties even when both lineups just entered', () 
   const oldMatch = { ...third.currentMatch! };
   delete oldMatch.isFirstMatch;
   assert.equal(requiresPenaltyDecision({ ...third, currentMatch: oldMatch }), false);
+  assert.equal(requiresPenaltyDecision({ ...third, currentMatch: oldMatch, matchHistory: [] }), false,
+    'The day-local played-player list identifies an earlier game without loading reports');
+  assert.equal(requiresPenaltyDecision({ ...third, currentMatch: oldMatch, matchHistory: [] }, true), false,
+    'A targeted legacy lookup confirms that an earlier game was archived');
+  assert.equal(requiresPenaltyDecision({ ...third, currentMatch: oldMatch, matchHistory: [] }, false), true,
+    'A targeted legacy lookup confirms that no earlier game exists');
+  const legacyState = { ...third, currentMatch: oldMatch, matchHistory: [] };
+  const checkedPlan = planNextMatch(legacyState, undefined, true)!;
+  assert.equal(checkedPlan.penalty, false);
+  const finalized = finishCurrentMatch(legacyState, undefined, {
+    plan: checkedPlan,
+    blue: checkedPlan.blue.playerIds,
+    red: checkedPlan.red.playerIds
+  }, true);
+  assert.ok(finalized.matchHistory.length > 0);
 
   const fourth = finishCurrentMatch(third, 'B');
   assert.deepEqual(fourth.currentMatch!.teamA.playerIds, third.currentMatch!.teamA.playerIds);
@@ -385,6 +416,17 @@ test('A later draw offers no penalties even when both lineups just entered', () 
   const fifth = finishCurrentMatch(fourth);
   assert.equal(fifth.currentMatch!.teamA.consecutiveMatches, 0);
   assert.equal(fifth.currentMatch!.teamB.consecutiveMatches, 0);
+});
+
+test('An older first-match record still asks for penalties after a substitution', () => {
+  const state = activeDay(12);
+  const oldMatch = { ...state.currentMatch! };
+  delete oldMatch.isFirstMatch;
+  oldMatch.hasStarted = true;
+  state.currentMatch = oldMatch;
+  state.hasPlayedToday = [oldMatch.teamA.playerIds[0]];
+
+  assert.equal(requiresPenaltyDecision(state), true);
 });
 
 test('The reviewed lineup is saved without affecting the archived game or losing players from the queue', () => {

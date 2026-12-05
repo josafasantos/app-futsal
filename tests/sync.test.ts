@@ -11,6 +11,7 @@ function listenerHarness() {
   const events: { state: ReturnType<typeof getInitialState>; cached: boolean; historyReady: boolean }[] = [];
   const errors: unknown[] = [];
   const module = { exports: {} as { subscribePelada: (...args: any[]) => () => void } };
+  let setHistoryActive = (_active: boolean) => {};
   const sdk = {
     doc: () => 'current', collection: () => 'history', query: () => 'query', where: () => null,
     onSnapshot: (target: string, _options: unknown, next: (snapshot: any) => void) => {
@@ -27,7 +28,8 @@ function listenerHarness() {
   vm.runInNewContext(source, { exports: module.exports, require: requireMock, Map, JSON });
   const stop = module.exports.subscribePelada((state: any, cached: boolean, historyReady: boolean) => {
     events.push({ state, cached, historyReady });
-  }, (error: unknown) => errors.push(error));
+  }, (error: unknown) => errors.push(error), undefined, undefined,
+  (setActive: (active: boolean) => void) => { setHistoryActive = setActive; });
   const sendRoot = (state: unknown, fromCache = false) => listeners[0].next({
     exists: () => true, data: () => structuredClone(state), metadata: { fromCache, hasPendingWrites: false }
   });
@@ -36,18 +38,33 @@ function listenerHarness() {
     current.next({ docs: records.map(record => ({ data: () => record })),
       docChanges: () => changed ? records : [], metadata: { fromCache, hasPendingWrites: false } });
   };
-  return { events, errors, sendRoot, sendHistory, stop };
+  return { events, errors, sendRoot, sendHistory, stop, loadHistory: () => setHistoryActive(true),
+    unloadHistory: () => setHistoryActive(false), listenerCount: () => listeners.length,
+    historyListenerStopped: () => listeners.filter(l => l.target === 'query').at(-1)?.stopped };
 }
 
-test('Live state renders immediately without waiting for the history query', () => {
+test('Live state does not query history until reports request it', () => {
   const h = listenerHarness();
   h.sendRoot(getInitialState());
-  assert.equal(h.events.length, 1, 'The old listener emitted nothing until history arrived');
-  assert.equal(h.events[0].historyReady, false);
+  assert.equal(h.events.length, 1);
+  assert.equal(h.events[0].historyReady, true);
   assert.equal(h.events[0].cached, false);
+  assert.equal(h.listenerCount(), 1, 'Only the live document listener should be active');
+  h.loadHistory();
+  assert.equal(h.events.at(-1)!.historyReady, false);
+  assert.equal(h.listenerCount(), 2);
   h.sendHistory([]);
   assert.equal(h.events.at(-1)!.historyReady, true);
   assert.deepEqual(h.errors, []);
+  h.stop();
+});
+
+test('Leaving reports releases the Firestore history listener', () => {
+  const h = listenerHarness();
+  h.sendRoot(getInitialState());
+  h.loadHistory();
+  h.unloadHistory();
+  assert.equal(h.historyListenerStopped(), true);
   h.stop();
 });
 
@@ -55,6 +72,7 @@ test('Metadata-only snapshots reuse state and history arrays instead of triggeri
   const h = listenerHarness();
   const initial = getInitialState();
   h.sendRoot(initial, true);
+  h.loadHistory();
   h.sendHistory([], true, true);
   const previous = h.events.at(-1)!.state;
   h.sendRoot(initial, false);
@@ -74,6 +92,7 @@ test('Live changes keep already loaded histories intact and reuse their arrays',
   initial = startInitialMatch(initial);
   const record = finishCurrentMatch(initial, 'A').matchHistory[0];
   h.sendRoot(initial);
+  h.loadHistory();
   h.sendHistory([{ epoch: 'legacy', kind: 'match', record }]);
   const previous = h.events.at(-1)!.state;
   initial.currentMatch!.teamA.score = 1;

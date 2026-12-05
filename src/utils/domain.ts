@@ -183,6 +183,30 @@ export function hasMatchStarted(match: CurrentMatch): boolean {
     match.goals.length > 0 || match.teamA.score > 0 || match.teamB.score > 0;
 }
 
+export function setTimerRunning(state: AppState, shouldRun: boolean, now = Date.now()): AppState {
+  const match = state.currentMatch;
+  if (!match || match.timer.isRunning === shouldRun) return state;
+
+  let accumulatedSeconds = match.timer.accumulatedSeconds;
+  if (match.timer.isRunning && match.timer.lastStartedAt) {
+    accumulatedSeconds += Math.max(0, Math.floor((now - match.timer.lastStartedAt) / 1000));
+  }
+
+  return {
+    ...state,
+    currentMatch: {
+      ...match,
+      hasStarted: true,
+      timer: {
+        ...match.timer,
+        accumulatedSeconds,
+        isRunning: shouldRun,
+        lastStartedAt: shouldRun ? now : null
+      }
+    }
+  };
+}
+
 export function participantsForResult(match: CurrentMatch, team: 'A' | 'B'): string[] {
   const a = match.teamA.participantIds ?? match.teamA.playerIds;
   const b = match.teamB.participantIds ?? match.teamB.playerIds;
@@ -195,14 +219,22 @@ export function participantsForResult(match: CurrentMatch, team: 'A' | 'B'): str
   });
 }
 
-export function requiresPenaltyDecision(state: AppState): boolean {
+export function requiresPenaltyDecision(state: AppState, previousMatchExists?: boolean): boolean {
   const match = state.currentMatch;
   if (!match || match.teamA.score !== match.teamB.score) return false;
+  const currentParticipants = new Set([
+    ...(match.teamA.participantIds ?? match.teamA.playerIds),
+    ...(match.teamB.participantIds ?? match.teamB.playerIds)
+  ]);
+  const hasPlayedInAnEarlierMatch = state.hasPlayedToday.length > 0 &&
+    (!hasMatchStarted(match) || state.hasPlayedToday.some(id => !currentParticipants.has(id)));
+  const hasPriorMatch = previousMatchExists ?? (hasPlayedInAnEarlierMatch ||
+    state.matchHistory.some(record => record.dayId === state.dayId));
   return match.isFirstMatch ?? (match.teamA.consecutiveMatches === 0 && match.teamB.consecutiveMatches === 0 &&
-    !state.matchHistory.some(record => record.dayId === state.dayId));
+    !hasPriorMatch);
 }
 
-export function planNextMatch(state: AppState, penaltyWinner?: 'A' | 'B') {
+export function planNextMatch(state: AppState, penaltyWinner?: 'A' | 'B', previousMatchExists?: boolean) {
   const match = state.currentMatch;
   if (!match) return null;
 
@@ -210,7 +242,7 @@ export function planNextMatch(state: AppState, penaltyWinner?: 'A' | 'B') {
   const blueTeam = blue === 'A' ? match.teamA : match.teamB;
   const redTeam = red === 'A' ? match.teamA : match.teamB;
   const { maxConsecutiveMatches, teamSize } = state.settings;
-  const penalty = requiresPenaltyDecision(state);
+  const penalty = requiresPenaltyDecision(state, previousMatchExists);
   const win = blueTeam.score === redTeam.score ? undefined : blueTeam.score > redTeam.score ? blue : red;
   const winningSide = win ?? (penalty ? penaltyWinner ?? blue : undefined);
   const stays = (team: Team, side: 'A' | 'B') => {
@@ -248,10 +280,11 @@ export type NextMatchSelection = {
 export function finishCurrentMatch(
   state: AppState,
   penaltyWinner?: 'A' | 'B',
-  selection?: NextMatchSelection
+  selection?: NextMatchSelection,
+  previousMatchExists?: boolean
 ): AppState {
   const match = state.currentMatch;
-  const plan = planNextMatch(state, penaltyWinner);
+  const plan = planNextMatch(state, penaltyWinner, previousMatchExists);
   if (!match || !plan) return state;
   if (selection && (JSON.stringify(selection.plan) !== JSON.stringify(plan) || (plan.penalty && !penaltyWinner))) {
     throw new Error('O placar ou a fila mudou. Confira a escalação antes de confirmar o resultado.');

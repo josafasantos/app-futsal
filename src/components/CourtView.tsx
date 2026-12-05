@@ -271,7 +271,7 @@ export const CourtView: React.FC = () => {
 
             <div className="flex items-center gap-2 pt-1">
               <button
-                onClick={toggleTimer}
+                onClick={() => toggleTimer(!match.timer.isRunning)}
                 className={`px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 shadow-md transition-all ${
                   match.timer.isRunning
                     ? 'bg-amber-600 hover:bg-amber-500 text-white shadow-amber-950/40'

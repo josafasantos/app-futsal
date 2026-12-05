@@ -9,11 +9,17 @@ const teams = [
 ] as const;
 
 export function MatchResultModal({ onClose }: { onClose: () => void }) {
-  const { state, historyLoading, confirmMatchResult } = useApp();
+  const { state, checkPreviousMatchOnDay, confirmMatchResult } = useApp();
   const dialog = useRef<HTMLDialogElement>(null);
+  const checkPreviousMatchRef = useRef(checkPreviousMatchOnDay);
   const [penaltyWinner, setPenaltyWinner] = useState<'A' | 'B'>();
   const [draft, setDraft] = useState<{ planKey: string; blue: string[]; red: string[] }>();
   const match = state.currentMatch;
+  checkPreviousMatchRef.current = checkPreviousMatchOnDay;
+
+  const needsPreviousMatchCheck = Boolean(match && match.isFirstMatch === undefined &&
+    match.teamA.score === match.teamB.score && match.teamA.consecutiveMatches === 0 && match.teamB.consecutiveMatches === 0);
+  const [previousMatchExists, setPreviousMatchExists] = useState<boolean | null>(null);
 
   useEffect(() => {
     const element = dialog.current;
@@ -21,10 +27,27 @@ export function MatchResultModal({ onClose }: { onClose: () => void }) {
     return () => element?.close();
   }, []);
 
+  useEffect(() => {
+    if (!needsPreviousMatchCheck) {
+      setPreviousMatchExists(null);
+      return;
+    }
+    let active = true;
+    setPreviousMatchExists(null);
+    void checkPreviousMatchRef.current().then(result => {
+      if (active) setPreviousMatchExists(result);
+    }, () => {
+      if (active) setPreviousMatchExists(null);
+    });
+    return () => { active = false; };
+  }, [match?.id, needsPreviousMatchCheck]);
+
   if (!match) return null;
-  const penaltyRequired = requiresPenaltyDecision(state);
-  const waitingForHistory = penaltyRequired && match.isFirstMatch === undefined && historyLoading;
-  const plan = !waitingForHistory && (!penaltyRequired || penaltyWinner) ? planNextMatch(state, penaltyWinner) : null;
+  const penaltyRequired = requiresPenaltyDecision(state, previousMatchExists ?? undefined);
+  const waitingForHistory = needsPreviousMatchCheck && previousMatchExists === null;
+  const plan = !waitingForHistory && (!penaltyRequired || penaltyWinner)
+    ? planNextMatch(state, penaltyWinner, needsPreviousMatchCheck ? previousMatchExists ?? undefined : undefined)
+    : null;
   const planKey = JSON.stringify(plan);
   const lineups = plan && (draft?.planKey === planKey ? draft : { blue: plan.blue.playerIds, red: plan.red.playerIds });
   const sides = getCourtSides(match);
@@ -51,7 +74,8 @@ export function MatchResultModal({ onClose }: { onClose: () => void }) {
       <form className="flex max-h-[90dvh] flex-col" onSubmit={event => {
         event.preventDefault();
         if (!plan || !lineups) return;
-        confirmMatchResult(penaltyRequired ? penaltyWinner : undefined, { plan, blue: lineups.blue, red: lineups.red });
+        confirmMatchResult(penaltyRequired ? penaltyWinner : undefined,
+          { plan, blue: lineups.blue, red: lineups.red }, needsPreviousMatchCheck ? previousMatchExists ?? undefined : undefined);
         onClose();
       }}>
         <header className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-800 px-4 py-2.5">
@@ -68,7 +92,7 @@ export function MatchResultModal({ onClose }: { onClose: () => void }) {
           </div>
 
           {waitingForHistory ? (
-            <p role="status" className="text-xs text-slate-400">Conferindo se é a primeira partida do dia…</p>
+            <p role="status" className="text-xs text-slate-400">Conecte-se para conferir se já houve uma partida neste dia.</p>
           ) : penaltyRequired ? (
             <fieldset className="grid grid-cols-2 gap-2">
               <legend className="mb-2 text-sm font-semibold text-amber-300">Quem venceu nos pênaltis?</legend>

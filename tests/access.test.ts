@@ -270,6 +270,25 @@ test('Pausing and resetting a started game keeps a substituted player behind fir
   assert.equal(app.modal(), undefined);
 });
 
+test('Repeated timer commands from two devices preserve the requested running state', async () => {
+  const app = harness(true);
+  const { toggleTimer } = app.render().props.value;
+  toggleTimer(true);
+  toggleTimer(true);
+  await new Promise(resolve => setImmediate(resolve));
+
+  const startedAt = app.savedState().currentMatch!.timer.lastStartedAt;
+  assert.equal(app.savedState().currentMatch!.timer.isRunning, true);
+  assert.ok(startedAt);
+
+  app.render().props.value.toggleTimer(false);
+  app.render().props.value.toggleTimer(false);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(app.savedState().currentMatch!.timer.isRunning, false);
+  assert.equal(app.savedState().currentMatch!.timer.lastStartedAt, null);
+  assert.ok(app.savedState().currentMatch!.timer.accumulatedSeconds >= 0);
+});
+
 test('Result review waits for first-game penalties, then submits the edited next lineup with fixed colors', () => {
   let state = getInitialState();
   state.dayActive = true;

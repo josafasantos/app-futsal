@@ -6,6 +6,7 @@ import {
   startInitialMatch,
   finishCurrentMatch,
   hasMatchStarted,
+  setTimerRunning,
   swapPlayersBetweenTeams,
   substituteCourtPlayer,
   movePlayerToEndOfQueue,
@@ -13,8 +14,8 @@ import {
   removePlayerPresence
 } from '../utils/domain';
 import type { NextMatchSelection } from '../utils/domain';
-import { commitPelada, subscribePelada } from '../data/peladaStore';
-import { readAppState } from '../utils/state';
+import { commitPelada, hasPreviousMatchOnDay, subscribePelada } from '../data/peladaStore';
+import { mergeCachedHistory, readAppState } from '../utils/state';
 import { isSessionUnlocked } from '../auth';
 import { PasswordPromptModal } from '../components/PasswordPromptModal';
 
@@ -27,6 +28,7 @@ interface AppContextType {
   activeTab: 'court' | 'queue' | 'presence' | 'reports' | 'rules';
   syncStatus: SyncStatus;
   historyLoading: boolean;
+  checkPreviousMatchOnDay: () => Promise<boolean | null>;
   setActiveTab: (tab: 'court' | 'queue' | 'presence' | 'reports' | 'rules') => void;
   // Day actions
   startDay: () => void;
@@ -47,11 +49,11 @@ interface AppContextType {
   startInitialGame: () => void;
   addGoal: (team: 'A' | 'B', playerId?: string) => void;
   removeLastGoal: (team?: 'A' | 'B') => void;
-  toggleTimer: () => void;
+  toggleTimer: (shouldRun?: boolean) => void;
   resetTimer: () => void;
   swapPlayers: (playerAId: string, playerBId: string) => void;
   substitutePlayer: (courtPlayerId: string, queuePlayerId: string) => void;
-  confirmMatchResult: (penaltyWinner?: 'A' | 'B', selection?: NextMatchSelection) => void;
+  confirmMatchResult: (penaltyWinner?: 'A' | 'B', selection?: NextMatchSelection, previousMatchExists?: boolean) => void;
   // Historical
   clearAllHistories: () => void;
   updateRules: (newRules: string) => void;
@@ -70,13 +72,16 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   });
   const [activeTab, setActiveTab] = useState<'court' | 'queue' | 'presence' | 'reports' | 'rules'>('court');
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('syncing');
-  const [historyLoading, setHistoryLoading] = useState(true);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [error, setError] = useState('');
   const [adminAction, setAdminAction] = useState<{ title: string; run: () => void } | null>(null);
   const stateRef = useRef(state);
   const pending = useRef(0);
   const cached = useRef(true);
   const operations = useRef(Promise.resolve());
+  const historySubscription = useRef<(active: boolean) => void>(() => {});
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
   stateRef.current = state;
 
   useEffect(() => {
@@ -92,9 +97,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   useEffect(() => {
     return subscribePelada((data, fromCache, historyReady) => {
       cached.current = fromCache;
-      stateRef.current = data;
-      setState(data);
-      setHistoryLoading(!historyReady);
+      const merged = mergeCachedHistory(stateRef.current, data);
+      stateRef.current = merged;
+      setState(merged);
+      setHistoryLoading(activeTabRef.current === 'reports' && !historyReady);
       setSyncStatus(pending.current ? 'syncing' : fromCache ? 'offline' : 'synced');
     }, error => {
       console.warn('Falha de sincronização:', error);
@@ -103,14 +109,23 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     }, fromCache => {
       cached.current = fromCache;
       setSyncStatus(fromCache ? 'offline' : 'synced');
-      if (!fromCache) setHistoryLoading(false);
+      if (!fromCache && activeTabRef.current === 'reports') setHistoryLoading(false);
+    }, undefined, setHistoryActive => {
+      historySubscription.current = setHistoryActive;
     });
   }, []);
+
+  useEffect(() => {
+    historySubscription.current(activeTab === 'reports');
+    if (activeTab !== 'reports') setHistoryLoading(false);
+  }, [activeTab]);
 
   const requestAdmin = (title: string, run: () => void, always = false) => {
     if (!always && isSessionUnlocked()) run();
     else setAdminAction({ title, run });
   };
+
+  const checkPreviousMatchOnDay = () => hasPreviousMatchOnDay(stateRef.current);
 
   const updateAndSync = (updater: (prev: AppState) => AppState,
     options: { admin?: boolean; clearHistory?: boolean; matchId?: string | null } = {}) => {
@@ -391,29 +406,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     });
   };
 
-  const toggleTimer = () => {
+  const toggleTimer = (shouldRun?: boolean) => {
     updateMatchAndSync(prev => {
       if (!prev.currentMatch) return prev;
-      const isRunning = prev.currentMatch.timer.isRunning;
-      const now = Date.now();
-      let accumulated = prev.currentMatch.timer.accumulatedSeconds;
-      if (isRunning && prev.currentMatch.timer.lastStartedAt) {
-        accumulated += Math.max(0, Math.floor((now - prev.currentMatch.timer.lastStartedAt) / 1000));
-      }
-
-      return {
-        ...prev,
-        currentMatch: {
-          ...prev.currentMatch,
-          hasStarted: true,
-          timer: {
-            ...prev.currentMatch.timer,
-            accumulatedSeconds: accumulated,
-            isRunning: !isRunning,
-            lastStartedAt: !isRunning ? now : null
-          }
-        }
-      };
+      return setTimerRunning(prev, shouldRun ?? !prev.currentMatch.timer.isRunning);
     });
   };
 
@@ -467,16 +463,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     });
   };
 
-  const confirmMatchResult = (penaltyWinner?: 'A' | 'B', selection?: NextMatchSelection) => {
-    const displayed = stateRef.current;
-    const knownEarlierMatch = displayed.currentMatch?.isFirstMatch === undefined &&
-      displayed.matchHistory.some(record => record.dayId === displayed.dayId);
-    updateMatchAndSync(prev => {
-      const confirmed = knownEarlierMatch && prev.currentMatch && prev.currentMatch.isFirstMatch === undefined
-        ? { ...prev, currentMatch: { ...prev.currentMatch, isFirstMatch: false } }
-        : prev;
-      return finishCurrentMatch(confirmed, penaltyWinner, selection);
-    });
+  const confirmMatchResult = (penaltyWinner?: 'A' | 'B', selection?: NextMatchSelection, previousMatchExists?: boolean) => {
+    updateMatchAndSync(prev => finishCurrentMatch(prev, penaltyWinner, selection, previousMatchExists));
   };
 
   const clearAllHistories = () => {
@@ -506,6 +494,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         activeTab,
         syncStatus,
         historyLoading,
+        checkPreviousMatchOnDay,
         setActiveTab,
         startDay,
         endDay,

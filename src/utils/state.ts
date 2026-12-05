@@ -31,6 +31,19 @@ export function isAttendance(v: unknown): v is DayAttendanceRecord {
     list(v.confirmedPlayers, person) && list(v.presentPlayers, person);
 }
 
+export function mergeCachedHistory(cached: AppState, live: AppState): AppState {
+  if ((cached.historyEpoch ?? 'legacy') !== (live.historyEpoch ?? 'legacy')) return live;
+
+  return {
+    ...live,
+    matchHistory: [...new Map([...cached.matchHistory, ...live.matchHistory].map(match => [match.id, match])).values()]
+      .sort((a, b) => b.timestamp - a.timestamp),
+    attendanceHistory: [...new Map([...cached.attendanceHistory, ...live.attendanceHistory]
+      .map(record => [record.dayId, record])).values()]
+      .sort((a, b) => b.dayId.localeCompare(a.dayId))
+  };
+}
+
 export function readAppState(value: unknown): AppState {
   if (!object(value)) throw new Error('Dados da pelada inválidos.');
   const v = value;

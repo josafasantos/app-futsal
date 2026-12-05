@@ -1,5 +1,6 @@
-const CACHE_NAME = 'na-quadra-futsal-v2';
+const CACHE_NAME = 'na-quadra-futsal-v3';
 const OFFLINE_URL = '/offline.html';
+const BUILD_ASSETS = [];
 
 const ASSETS_TO_CACHE = [
   '/',
@@ -15,7 +16,7 @@ const ASSETS_TO_CACHE = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(ASSETS_TO_CACHE);
+      return cache.addAll([...ASSETS_TO_CACHE, ...BUILD_ASSETS]);
     }).then(() => self.skipWaiting())
   );
 });

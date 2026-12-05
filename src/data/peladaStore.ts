@@ -1,4 +1,4 @@
-import { collection, doc, getDocs, onSnapshot, query, runTransaction, where, writeBatch } from 'firebase/firestore';
+import { collection, doc, getDocs, getDocsFromServer, limit, onSnapshot, query, runTransaction, where, writeBatch } from 'firebase/firestore';
 import type { Firestore } from 'firebase/firestore';
 import { db } from '../firebase.ts';
 import type { AppState, MatchResult, DayAttendanceRecord } from '../types/index.ts';
@@ -7,8 +7,29 @@ import { isAttendance, isMatchResult, readAppState } from '../utils/state.ts';
 const clean = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 const epochOf = (state: AppState) => state.historyEpoch ?? 'legacy';
 
+export async function hasPreviousMatchOnDay(state: AppState, database: Firestore = db): Promise<boolean | null> {
+  if (!state.dayId) return false;
+  if (state.matchHistory.some(match => match.dayId === state.dayId)) return true;
+
+  const history = collection(doc(database, 'peladas', 'current'), 'history');
+  const matchesOnDay = query(history,
+    where('epoch', '==', epochOf(state)),
+    where('kind', '==', 'match'),
+    where('record.dayId', '==', state.dayId),
+    limit(1));
+  let snapshot;
+  try {
+    snapshot = await getDocsFromServer(matchesOnDay);
+  } catch {
+    snapshot = await getDocs(matchesOnDay);
+  }
+  if (snapshot.empty && snapshot.metadata.fromCache) return null;
+  return !snapshot.empty;
+}
+
 export function subscribePelada(onState: (state: AppState, cached: boolean, historyReady: boolean) => void, onError: (error: unknown) => void,
-  onEmpty: (cached: boolean) => void = () => {}, database: Firestore = db) {
+  onEmpty: (cached: boolean) => void = () => {}, database: Firestore = db,
+  onHistoryActive: (setActive: (active: boolean) => void) => void = () => {}) {
   const current = doc(database, 'peladas', 'current');
   const history = collection(current, 'history');
   let root: AppState | null = null;
@@ -21,6 +42,8 @@ export function subscribePelada(onState: (state: AppState, cached: boolean, hist
   let rootSignature = '';
   let inlineHistorySignature = '';
   let historyDirty = true;
+  let historyActive = false;
+  let historySubscribed = false;
   let combined: AppState | null = null;
   let mergedMatches: MatchResult[] = [];
   let mergedAttendance: DayAttendanceRecord[] = [];
@@ -38,8 +61,48 @@ export function subscribePelada(onState: (state: AppState, cached: boolean, hist
     combined ??= { ...root, matchHistory: mergedMatches, attendanceHistory: mergedAttendance };
     // Live data can render before the history query finishes. Metadata-only events
     // reuse the state object so React and local storage do not process it again.
-    onState(combined, rootCached, ready && (!historyCached || matches.length > 0 || attendance.length > 0));
+    const historyReady = !historyActive || (ready && (!historyCached || matches.length > 0 || attendance.length > 0));
+    onState(combined, rootCached, historyReady);
   };
+  const listenToHistory = (targetEpoch: string) => {
+    if (!historyActive || !root || epoch !== targetEpoch || historySubscribed) return;
+    historySubscribed = true;
+    stopHistory = onSnapshot(query(history, where('epoch', '==', targetEpoch)), { includeMetadataChanges: true }, archive => {
+      if (epoch !== targetEpoch) return;
+      try {
+        if (!ready || archive.docChanges().length > 0) {
+          const nextMatches: MatchResult[] = [];
+          const nextAttendance: DayAttendanceRecord[] = [];
+          for (const item of archive.docs) {
+            const data = item.data();
+            if (data.kind === 'match' && isMatchResult(data.record)) nextMatches.push(data.record);
+            else if (data.kind === 'attendance' && isAttendance(data.record)) nextAttendance.push(data.record);
+            else throw new Error('Registro histórico inválido.');
+          }
+          matches = nextMatches; attendance = nextAttendance;
+          historyDirty = true;
+        }
+        historyCached = archive.metadata.fromCache || archive.metadata.hasPendingWrites;
+        ready = true;
+        emit();
+      } catch (error) { onError(error); }
+    }, onError);
+  };
+  const setHistoryActive = (active: boolean) => {
+    if (historyActive === active) return;
+    historyActive = active;
+    if (!active) {
+      stopHistory();
+      stopHistory = () => {};
+      historySubscribed = false;
+      return;
+    }
+    if (root && epoch) {
+      emit();
+      listenToHistory(epoch);
+    }
+  };
+  onHistoryActive(setHistoryActive);
   const stop = onSnapshot(current, { includeMetadataChanges: true }, snapshot => {
     try {
       if (!snapshot.exists()) {
@@ -62,31 +125,14 @@ export function subscribePelada(onState: (state: AppState, cached: boolean, hist
       const nextEpoch = epochOf(root);
       if (epoch !== nextEpoch) {
         stopHistory();
+        stopHistory = () => {};
+        historySubscribed = false;
         epoch = nextEpoch;
         ready = false;
         matches = []; attendance = [];
         historyDirty = true;
         emit();
-        stopHistory = onSnapshot(query(history, where('epoch', '==', epoch)), { includeMetadataChanges: true }, archive => {
-          if (epoch !== nextEpoch) return;
-          try {
-            if (!ready || archive.docChanges().length > 0) {
-              const nextMatches: MatchResult[] = [];
-              const nextAttendance: DayAttendanceRecord[] = [];
-              for (const item of archive.docs) {
-                const data = item.data();
-                if (data.kind === 'match' && isMatchResult(data.record)) nextMatches.push(data.record);
-                else if (data.kind === 'attendance' && isAttendance(data.record)) nextAttendance.push(data.record);
-                else throw new Error('Registro histórico inválido.');
-              }
-              matches = nextMatches; attendance = nextAttendance;
-              historyDirty = true;
-            }
-            historyCached = archive.metadata.fromCache || archive.metadata.hasPendingWrites;
-            ready = true;
-            emit();
-          } catch (error) { onError(error); }
-        }, onError);
+        listenToHistory(nextEpoch);
       } else emit();
     } catch (error) { onError(error); }
   }, onError);

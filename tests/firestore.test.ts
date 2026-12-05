@@ -6,9 +6,9 @@ import type { RulesTestEnvironment } from '@firebase/rules-unit-testing';
 import { collection, doc, getDoc, getDocs, setDoc, updateDoc } from 'firebase/firestore';
 import type { Firestore } from 'firebase/firestore';
 import { getInitialState, startInitialMatch, finishCurrentMatch, planNextMatch, endPlayingDay, insertIntoQueueWithPriority,
-  substituteCourtPlayer } from '../src/utils/domain.ts';
+  substituteCourtPlayer, setTimerRunning } from '../src/utils/domain.ts';
 import { readAppState } from '../src/utils/state.ts';
-import { commitPelada, subscribePelada } from '../src/data/peladaStore.ts';
+import { commitPelada, hasPreviousMatchOnDay, subscribePelada } from '../src/data/peladaStore.ts';
 
 let env: RulesTestEnvironment;
 let guest: Firestore;
@@ -91,6 +91,42 @@ test('Concurrent devices keep both goals rather than overwriting each other', as
     commitPelada(initial, score, { matchId: initial.currentMatch!.id }, otherGuest)
   ]);
   assert.equal((await getDoc(ref)).data()!.currentMatch.teamA.score, 2);
+});
+
+test('Concurrent timer start and pause requests keep the first requested state', async () => {
+  const ref = doc(guest, 'peladas', 'current');
+  const initial = readAppState((await getDoc(ref)).data());
+  const startedAt = Date.now();
+  await Promise.all([
+    commitPelada(initial, prev => setTimerRunning(prev, true, startedAt), { matchId: initial.currentMatch!.id }, guest),
+    commitPelada(initial, prev => setTimerRunning(prev, true, startedAt), { matchId: initial.currentMatch!.id }, otherGuest)
+  ]);
+
+  const started = readAppState((await getDoc(ref)).data());
+  assert.equal(started.currentMatch!.timer.isRunning, true);
+  assert.equal(started.currentMatch!.timer.lastStartedAt, startedAt);
+
+  const pausedAt = startedAt + 5_000;
+  await Promise.all([
+    commitPelada(started, prev => setTimerRunning(prev, false, pausedAt), { matchId: started.currentMatch!.id }, guest),
+    commitPelada(started, prev => setTimerRunning(prev, false, pausedAt), { matchId: started.currentMatch!.id }, otherGuest)
+  ]);
+
+  const paused = readAppState((await getDoc(ref)).data());
+  assert.equal(paused.currentMatch!.timer.isRunning, false);
+  assert.equal(paused.currentMatch!.timer.accumulatedSeconds, 5);
+  assert.equal(paused.currentMatch!.timer.lastStartedAt, null);
+});
+
+test('A targeted legacy match lookup detects an archived result for the current day', async () => {
+  const initial = readAppState((await getDoc(doc(guest, 'peladas', 'current'))).data());
+  await commitPelada(initial, previous => finishCurrentMatch(previous, 'A'),
+    { matchId: initial.currentMatch!.id }, guest);
+
+  const later = readAppState((await getDoc(doc(guest, 'peladas', 'current'))).data());
+  later.matchHistory = [];
+  if (later.currentMatch) delete later.currentMatch.isFirstMatch;
+  assert.equal(await hasPreviousMatchOnDay(later, guest), true);
 });
 
 test('A guest substitution keeps a first-time player in the priority group even when saved from a stale view', async () => {
@@ -228,7 +264,8 @@ test('Legacy histories migrate in bounded groups and remain visible to public re
     const timeout = setTimeout(() => { stop(); reject(new Error('History listener timed out')); }, 10000);
     const stop = subscribePelada(state => {
       if (state.matchHistory.length === 105) { clearTimeout(timeout); stop(); resolve(state); }
-    }, error => { clearTimeout(timeout); stop(); reject(error); }, () => {}, guest);
+    }, error => { clearTimeout(timeout); stop(); reject(error); }, () => {}, guest,
+    setHistoryActive => setHistoryActive(true));
   });
   assert.equal(new Set(visible.matchHistory.map(m => m.id)).size, 105);
 });

@@ -1,7 +1,25 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getInitialState, startInitialMatch } from '../src/utils/domain.ts';
-import { readAppState } from '../src/utils/state.ts';
+import { mergeCachedHistory, readAppState } from '../src/utils/state.ts';
+import { finishCurrentMatch, getInitialState, startInitialMatch } from '../src/utils/domain.ts';
+
+test('A live snapshot preserves the full offline history within its epoch', () => {
+  let cached = getInitialState();
+  cached.dayActive = true;
+  cached.dayId = 'offline-history-day';
+  cached.presentPlayers = Object.values(cached.players).slice(0, 10)
+    .map(player => ({ id: player.id, name: player.name, arrivedAt: 1 }));
+  cached = finishCurrentMatch(startInitialMatch(cached), 'A');
+  cached.historyEpoch = 'same-epoch';
+
+  const live = { ...cached, matchHistory: [], attendanceHistory: [] };
+  const merged = mergeCachedHistory(cached, live);
+  assert.equal(merged.matchHistory.length, cached.matchHistory.length);
+  assert.equal(merged.matchHistory[0].id, cached.matchHistory[0].id);
+
+  const cleared = { ...live, historyEpoch: 'new-epoch' };
+  assert.equal(mergeCachedHistory(cached, cleared), cleared);
+});
 
 test('Valid saved state round-trips and malformed storage is rejected', () => {
   assert.equal(readAppState(getInitialState()).settings.teamSize, 5);
