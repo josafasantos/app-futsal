@@ -60,7 +60,7 @@ Alterações são calculadas em transações sobre o estado mais recente do serv
 
 O estado atual é exibido sem aguardar a consulta dos históricos. Relatórios indica quando o histórico ainda está carregando. Eventos apenas de conexão reutilizam o estado e os históricos já processados; a cópia local é salva após uma breve pausa de 400 ms ou ao sair da página. O código de Relatórios e Regras é preparado em segundo plano para reduzir a espera no primeiro acesso.
 
-As gravações exigem conexão. Offline, o aplicativo permite consultar a cópia salva no aparelho e avisa para reconectar antes de alterar; não anuncia gravações locais como sincronizadas. Dados carregados são validados antes do uso.
+As gravações exigem conexão. Abra o aplicativo com internet uma vez para baixar os arquivos necessários à reabertura offline. Abra **Relatórios** com internet para salvar o histórico completo neste aparelho. Sem conexão, a **Quadra** exibe o placar da partida em andamento ou, com o dia fechado, o último placar salvo. Dados carregados são validados antes do uso.
 
 O estado atual fica em `peladas/current`. Novos resultados e presenças ficam em documentos individuais de `peladas/current/history`, evitando o crescimento ilimitado do documento do placar. Históricos antigos embutidos continuam visíveis e são migrados em lotes de até 100 partidas e 100 presenças por ação administrativa. Novas partidas não aumentam os arrays antigos.
 

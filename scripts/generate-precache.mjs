@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,12 +19,16 @@ if (buildAssets.length === 0) {
 
 const serviceWorker = await readFile(serviceWorkerPath, 'utf8');
 const placeholder = 'const BUILD_ASSETS = [];';
+const revisionPlaceholder = '__BUILD_REVISION__';
 
-if (!serviceWorker.includes(placeholder)) {
+if (!serviceWorker.includes(placeholder) || !serviceWorker.includes(revisionPlaceholder)) {
   throw new Error('Não foi possível encontrar a lista de arquivos do pré-cache no service worker.');
 }
 
+const html = await readFile(join(outputDir, 'index.html'));
+const assetList = JSON.stringify(buildAssets);
+const revision = createHash('sha256').update(serviceWorker).update(html).update(assetList).digest('hex').slice(0, 16);
 await writeFile(
   serviceWorkerPath,
-  serviceWorker.replace(placeholder, `const BUILD_ASSETS = ${JSON.stringify(buildAssets)};`)
+  serviceWorker.replace(placeholder, `const BUILD_ASSETS = ${assetList};`).replace(revisionPlaceholder, revision)
 );

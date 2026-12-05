@@ -1,4 +1,5 @@
-const CACHE_NAME = 'na-quadra-futsal-v3';
+const CACHE_PREFIX = 'na-quadra-futsal-';
+const CACHE_NAME = `${CACHE_PREFIX}__BUILD_REVISION__`;
 const OFFLINE_URL = '/offline.html';
 const BUILD_ASSETS = [];
 
@@ -26,7 +27,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((keys) => {
       return Promise.all(
         keys.map((key) => {
-          if (key !== CACHE_NAME) {
+          if (key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME) {
             return caches.delete(key);
           }
         })
@@ -43,24 +44,13 @@ self.addEventListener('fetch', (event) => {
   // Do not intercept external requests or Firebase APIs
   if (url.origin !== self.location.origin) return;
 
-  // Navigation requests: Network first, update cache, fall back to cached index.html / offline.html
+  // Keep the offline HTML paired with the assets from this service worker's build.
   if (event.request.mode === 'navigate') {
     event.respondWith(
-      fetch(event.request)
-        .then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
-            const responseClone = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put('/index.html', responseClone);
-            });
-          }
-          return networkResponse;
-        })
-        .catch(() => {
-          return caches.match('/index.html').then((response) => {
-            return response || caches.match(OFFLINE_URL);
-          });
-        })
+      fetch(event.request).catch(async () => {
+        const cache = await caches.open(CACHE_NAME);
+        return (await cache.match('/index.html')) || cache.match(OFFLINE_URL);
+      })
     );
     return;
   }

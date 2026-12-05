@@ -67,6 +67,10 @@ export const CourtView: React.FC = () => {
 
   // Case 1: Day is closed
   if (!state.dayActive) {
+    const lastMatch = state.matchHistory.reduce<(typeof state.matchHistory)[number] | undefined>(
+      (latest, result) => !latest || result.timestamp > latest.timestamp ? result : latest,
+      undefined
+    );
     return (
       <div className="max-w-2xl mx-auto text-center py-12 px-4 space-y-4">
         <div className="w-16 h-16 bg-slate-800/80 rounded-2xl flex items-center justify-center mx-auto text-3xl shadow-inner border border-slate-700">
@@ -76,6 +80,14 @@ export const CourtView: React.FC = () => {
         <p className="text-slate-400 text-sm max-w-md mx-auto">
           Inicie o dia para abrir o registro de presença, formação dos times e o placar.
         </p>
+        {lastMatch && (
+          <section className="mx-auto max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-4">
+            <h3 className="mb-2 text-sm font-semibold text-slate-400">Último placar salvo</h3>
+            <p className="text-base font-bold text-white">
+              {lastMatch.teamA.name} {lastMatch.teamA.score} × {lastMatch.teamB.score} {lastMatch.teamB.name}
+            </p>
+          </section>
+        )}
         <div className="pt-2">
           <button
             onClick={startDay}
