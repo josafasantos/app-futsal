@@ -100,6 +100,7 @@ export interface AppState {
   presentPlayers: PresentPlayer[]; // currently present
   dayAttendees?: PresentPlayer[]; // everyone who attended, including those who left
   queue: string[]; // queue of player IDs waiting for next match
+  queueWaitCounts?: Record<string, number>; // accumulated matches waited in queue since arrival
   hasPlayedToday: string[]; // IDs that already stepped on court today
   currentMatch: CurrentMatch | null;
   matchHistory: MatchResult[];

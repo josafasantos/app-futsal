@@ -1,4 +1,4 @@
-import type { AppState, CurrentMatch, MatchResult, Player } from '../types/index.ts';
+import type { AppState, CurrentMatch, MatchResult, Player, PresentPlayer } from '../types/index.ts';
 
 export function getCourtSides(match: CurrentMatch) {
   const color = (name: string) => name.toLowerCase().includes('azul') ? 'blue'
@@ -71,6 +71,7 @@ export function getInitialState(): AppState {
     dayConfirmed: {},
     presentPlayers: [],
     queue: [],
+    queueWaitCounts: {},
     hasPlayedToday: [],
     currentMatch: null,
     matchHistory: [],
@@ -175,7 +176,8 @@ export function startInitialMatch(state: AppState): AppState {
   return {
     ...state,
     currentMatch,
-    queue: remainingPresentIds
+    queue: remainingPresentIds,
+    queueWaitCounts: {}
   };
 }
 
@@ -235,6 +237,29 @@ export function requiresPenaltyDecision(state: AppState, previousMatchExists?: b
     !hasPriorMatch);
 }
 
+/**
+ * Sorts exiting players by accumulated matches waited in queue (descending),
+ * then by arrival order (ascending).
+ */
+export function sortExitingByWaitAndArrival(
+  exitingIds: string[],
+  waitCounts: Record<string, number>,
+  presentPlayers: PresentPlayer[]
+): string[] {
+  const arrival = new Map(presentPlayers.map((p, index) => [p.id, { arrivedAt: p.arrivedAt, index }]));
+  return [...exitingIds].sort((a, b) => {
+    const waitDiff = (waitCounts[b] ?? 0) - (waitCounts[a] ?? 0);
+    if (waitDiff !== 0) return waitDiff;
+    const arrivalA = arrival.get(a);
+    const arrivalB = arrival.get(b);
+    const timeDiff = (arrivalA?.arrivedAt ?? Number.MAX_SAFE_INTEGER) - (arrivalB?.arrivedAt ?? Number.MAX_SAFE_INTEGER);
+    if (timeDiff !== 0) return timeDiff;
+    const indexDiff = (arrivalA?.index ?? Number.MAX_SAFE_INTEGER) - (arrivalB?.index ?? Number.MAX_SAFE_INTEGER);
+    if (indexDiff !== 0) return indexDiff;
+    return a < b ? -1 : a > b ? 1 : 0;
+  });
+}
+
 export function planNextMatch(state: AppState, penaltyWinner?: 'A' | 'B', previousMatchExists?: boolean) {
   const match = state.currentMatch;
   if (!match) return null;
@@ -254,7 +279,12 @@ export function planNextMatch(state: AppState, penaltyWinner?: 'A' | 'B', previo
   const blueStays = stayingSide === blue;
   const redStays = !blueStays;
   const exiting = blueStays ? redTeam : blueTeam;
-  const rotationQueue = [...state.queue, ...exiting.playerIds];
+  const sortedExiting = sortExitingByWaitAndArrival(
+    exiting.playerIds,
+    state.queueWaitCounts ?? {},
+    state.presentPlayers
+  );
+  const rotationQueue = [...state.queue, ...sortedExiting];
   const bluePlayers = blueStays ? blueTeam.playerIds : rotationQueue.slice(0, teamSize);
   const redPlayers = redStays ? redTeam.playerIds : rotationQueue.slice(0, teamSize);
 
@@ -348,11 +378,17 @@ export function finishCurrentMatch(
     timer: { accumulatedSeconds: 0, lastStartedAt: null, isRunning: false }
   } : null;
 
+  const nextWaitCounts: Record<string, number> = { ...(state.queueWaitCounts ?? {}) };
+  for (const id of state.queue) {
+    nextWaitCounts[id] = (nextWaitCounts[id] ?? 0) + 1;
+  }
+
   return {
     ...state,
     currentMatch: nextMatch,
     lastMatchResult: resultRecord,
     queue: plan.pool.filter(id => !chosen.has(id)),
+    queueWaitCounts: nextWaitCounts,
     hasPlayedToday: [...new Set([...state.hasPlayedToday, ...resultRecord.teamA.playerIds, ...resultRecord.teamB.playerIds])],
     matchHistory: [resultRecord, ...state.matchHistory]
   };
@@ -368,7 +404,7 @@ export function endPlayingDay(state: AppState): AppState {
   return {
     ...finished,
     dayActive: false, dayId: null, currentMatch: null,
-    dayConfirmed: {}, presentPlayers: [], dayAttendees: [], queue: [], hasPlayedToday: [],
+    dayConfirmed: {}, presentPlayers: [], dayAttendees: [], queue: [], queueWaitCounts: {}, hasPlayedToday: [],
     attendanceHistory: [{
       dayId: state.dayId,
       date: new Date().toLocaleDateString('pt-BR'),
@@ -383,7 +419,14 @@ export function removePlayerPresence(state: AppState, playerId: string): AppStat
   if (state.currentMatch && [...state.currentMatch.teamA.playerIds, ...state.currentMatch.teamB.playerIds].includes(playerId)) {
     throw new Error('Substitua o jogador em quadra antes de retirar sua presença.');
   }
-  return { ...state, presentPlayers: state.presentPlayers.filter(p => p.id !== playerId), queue: state.queue.filter(id => id !== playerId) };
+  const nextWaitCounts = { ...(state.queueWaitCounts ?? {}) };
+  delete nextWaitCounts[playerId];
+  return {
+    ...state,
+    presentPlayers: state.presentPlayers.filter(p => p.id !== playerId),
+    queue: state.queue.filter(id => id !== playerId),
+    queueWaitCounts: nextWaitCounts
+  };
 }
 
 /**

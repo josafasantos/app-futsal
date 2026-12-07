@@ -76,6 +76,7 @@ export const QueueView: React.FC = () => {
               {nextTeam.map((id, index) => {
                 const player = state.players[id];
                 const hasPlayed = state.hasPlayedToday.includes(id);
+                const waited = state.queueWaitCounts?.[id] ?? 0;
 
                 return (
                   <div
@@ -97,6 +98,14 @@ export const QueueView: React.FC = () => {
                       {!hasPlayed && (
                         <span className="text-[10px] bg-emerald-950 text-emerald-300 border border-emerald-800/80 px-2 py-0.5 rounded-full font-semibold">
                           1ª Partida
+                        </span>
+                      )}
+                      {waited > 0 && (
+                        <span
+                          className="text-[10px] bg-amber-950/70 text-amber-300 border border-amber-800/70 px-2 py-0.5 rounded-full font-semibold"
+                          title="Partidas aguardadas na fila desde a chegada"
+                        >
+                          {waited} {waited === 1 ? 'espera' : 'esperas'}
                         </span>
                       )}
                     </div>
@@ -126,6 +135,7 @@ export const QueueView: React.FC = () => {
                 {remainingQueue.map((id, index) => {
                   const player = state.players[id];
                   const hasPlayed = state.hasPlayedToday.includes(id);
+                  const waited = state.queueWaitCounts?.[id] ?? 0;
                   const queuePosition = teamSize + index + 1;
 
                   return (
@@ -146,6 +156,14 @@ export const QueueView: React.FC = () => {
                         {!hasPlayed && (
                           <span className="text-[10px] bg-emerald-950 text-emerald-400 border border-emerald-800 px-1.5 py-0.2 rounded font-semibold">
                             1ª Partida
+                          </span>
+                        )}
+                        {waited > 0 && (
+                          <span
+                            className="text-[10px] bg-amber-950/70 text-amber-300 border border-amber-800/70 px-1.5 py-0.2 rounded font-semibold"
+                            title="Partidas aguardadas na fila desde a chegada"
+                          >
+                            {waited} {waited === 1 ? 'espera' : 'esperas'}
                           </span>
                         )}
                       </div>

@@ -7,6 +7,9 @@ const number = (v: unknown): v is number => typeof v === 'number' && Number.isFi
 const integer = (v: unknown): v is number => number(v) && Number.isInteger(v);
 const list = (v: unknown, check: (item: unknown) => boolean): boolean => Array.isArray(v) && v.every(check);
 const ids = (v: unknown): boolean => list(v, text) && new Set(v as string[]).size === (v as string[]).length;
+const waitCounts = (map: unknown): map is Record<string, number> => object(map) &&
+  Object.keys(map).length <= 200 &&
+  Object.entries(map).every(([id, count]) => text(id) && integer(count) && (count as number) <= 999);
 const person = (v: unknown): boolean => object(v) && text(v.id) && text(v.name);
 const goal = (v: unknown): boolean => object(v) && text(v.id) && ['A', 'B'].includes(v.team as string) &&
   integer(v.minute) && number(v.timestamp) && (v.playerId === undefined || text(v.playerId)) &&
@@ -66,7 +69,9 @@ export function readAppState(value: unknown): AppState {
         number(p.createdAt) && (p.nickname === undefined || text(p.nickname)) &&
         (p.inactive === undefined || typeof p.inactive === 'boolean')) ||
       !confirmed(v.preparedConfirmed) || !confirmed(v.dayConfirmed) || !list(v.presentPlayers, present) ||
-      (v.dayAttendees !== undefined && !list(v.dayAttendees, present)) || !ids(v.queue) || !ids(v.hasPlayedToday) ||
+      (v.dayAttendees !== undefined && !list(v.dayAttendees, present)) || !ids(v.queue) ||
+      (v.queueWaitCounts !== undefined && !waitCounts(v.queueWaitCounts)) ||
+      !ids(v.hasPlayedToday) ||
       !validMatch || !list(v.matchHistory, isMatchResult) || !list(v.attendanceHistory, isAttendance) ||
       (v.lastMatchResult !== undefined && v.lastMatchResult !== null && !isMatchResult(v.lastMatchResult)) || !text(v.rules) ||
       (v.historyEpoch !== undefined && !text(v.historyEpoch)) || !object(settings) ||

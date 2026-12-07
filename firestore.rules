@@ -27,7 +27,7 @@ service cloud.firestore {
       return d.keys().hasAll(['dayActive', 'dayId', 'players', 'settings', 'preparedConfirmed', 'dayConfirmed',
           'presentPlayers', 'queue', 'hasPlayedToday', 'currentMatch', 'matchHistory', 'attendanceHistory', 'rules']) &&
         d.keys().hasOnly(['dayActive', 'dayId', 'players', 'settings', 'preparedConfirmed', 'dayConfirmed',
-          'presentPlayers', 'dayAttendees', 'queue', 'hasPlayedToday', 'currentMatch', 'matchHistory',
+          'presentPlayers', 'dayAttendees', 'queue', 'queueWaitCounts', 'hasPlayedToday', 'currentMatch', 'matchHistory',
           'attendanceHistory', 'rules', 'historyEpoch', 'lastMatchResult']) &&
         d.dayActive is bool && (d.dayActive ? d.dayId is string : d.dayId == null) &&
         d.players is map && d.players.size() <= 200 && d.settings is map &&
@@ -39,6 +39,7 @@ service cloud.firestore {
         d.presentPlayers is list && d.presentPlayers.size() <= 200 &&
         d.get('dayAttendees', []) is list && d.get('dayAttendees', []).size() <= 200 &&
         d.queue is list && d.queue.size() <= 200 && d.queue.toSet().size() == d.queue.size() &&
+        d.get('queueWaitCounts', {}) is map && d.get('queueWaitCounts', {}).size() <= 200 &&
         d.hasPlayedToday is list && d.hasPlayedToday.size() <= 200 &&
         d.matchHistory is list && d.attendanceHistory is list &&
         d.rules is string && d.rules.size() <= 10000 && d.get('historyEpoch', 'legacy') is string &&
@@ -68,7 +69,7 @@ service cloud.firestore {
       allow create: if admin() && validState(request.resource.data) && request.resource.data.get('lastMatchResult', null) == null;
       allow update: if validState(request.resource.data) && validLastResultChange() && (admin() ||
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'preparedConfirmed', 'dayConfirmed', 'presentPlayers', 'dayAttendees', 'queue', 'hasPlayedToday', 'currentMatch', 'lastMatchResult'
+          'preparedConfirmed', 'dayConfirmed', 'presentPlayers', 'dayAttendees', 'queue', 'queueWaitCounts', 'hasPlayedToday', 'currentMatch', 'lastMatchResult'
         ]));
       allow delete: if false;
       match /history/{recordId} {

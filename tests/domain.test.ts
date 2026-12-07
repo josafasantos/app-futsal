@@ -14,7 +14,8 @@ import {
   movePlayerToEndOfQueue,
   endPlayingDay,
   removePlayerPresence,
-  playersInAlphabeticalOrder
+  playersInAlphabeticalOrder,
+  sortExitingByWaitAndArrival
 } from '../src/utils/domain.ts';
 
 test('Timer start and pause commands are idempotent across concurrent devices', () => {
@@ -232,7 +233,10 @@ test('Both teams debut and exactly one stays after every result for either match
         assert.equal(next.currentMatch![entering].consecutiveMatches, 0);
         assert.deepEqual(next.currentMatch![staying].playerIds, match[staying].playerIds);
         assert.deepEqual(next.currentMatch![entering].playerIds, state.queue.slice(0, state.settings.teamSize));
-        assert.deepEqual(next.queue.slice(-state.settings.teamSize), match[entering].playerIds);
+        assert.deepEqual(
+          next.queue.slice(-state.settings.teamSize),
+          sortExitingByWaitAndArrival(match[entering].playerIds, state.queueWaitCounts ?? {}, state.presentPlayers)
+        );
         checkRotation(next, remaining - 1);
       }
     };
@@ -297,9 +301,9 @@ test('Rotation: Winner stays for 2nd match, loser exits to end of queue', () => 
   assert.equal(state.currentMatch.teamA.consecutiveMatches, 1);
   assert.deepEqual(state.currentMatch.teamA.playerIds, teamAPlayers);
 
-  // Team B lost -> must be at the end of the queue
+  // Team B lost -> must be at the end of the queue, ordered by wait count and arrival
   assert.equal(state.queue.length, 5);
-  assert.deepEqual(state.queue, teamBPlayers);
+  assert.deepEqual(state.queue, sortExitingByWaitAndArrival(teamBPlayers, {}, state.presentPlayers));
 });
 
 test('Rotation: Team exits on reaching 2 consecutive matches even if they win again', () => {
@@ -594,4 +598,58 @@ test('Player swap between teams during match', () => {
   const swapped = swapPlayersBetweenTeams(state.currentMatch!, playerA, playerB);
   assert.ok(swapped.teamA.playerIds.includes(playerB));
   assert.ok(swapped.teamB.playerIds.includes(playerA));
+});
+
+test('Wait-compensation queue: waiting players keep position and exiting players sort by accumulated waits then arrival', () => {
+  // 17 players: p1..p17 arrived in order.
+  let state = getInitialState();
+  state.dayActive = true;
+  state.dayId = 'day-wait';
+  state.settings.teamSize = 5;
+  state.settings.maxConsecutiveMatches = 2;
+  state.presentPlayers = Array.from({ length: 17 }, (_, i) => ({
+    id: `p${i + 1}`,
+    name: `Player ${i + 1}`,
+    arrivedAt: (i + 1) * 100
+  }));
+
+  // Set deterministic initial court and queue:
+  // Court: A (p1..p5), B (p6..p10); Queue: p11..p17 (7 waiting)
+  state = startInitialMatch(state);
+  state.currentMatch!.teamA.playerIds = ['p1', 'p2', 'p3', 'p4', 'p5'];
+  state.currentMatch!.teamB.playerIds = ['p6', 'p7', 'p8', 'p9', 'p10'];
+  state.queue = ['p11', 'p12', 'p13', 'p14', 'p15', 'p16', 'p17'];
+
+  // Match 1: Team A wins, Team B (p6..p10) exits.
+  // All 7 in queue waited 1 match; p11..p15 enter, p16 & p17 remain in front of queue.
+  state.currentMatch!.teamA.score = 1;
+  state = finishCurrentMatch(state);
+  assert.deepEqual(state.queue, ['p16', 'p17', 'p6', 'p7', 'p8', 'p9', 'p10']);
+  assert.equal(state.queueWaitCounts?.p11, 1);
+  assert.equal(state.queueWaitCounts?.p16, 1);
+  assert.equal(state.queueWaitCounts?.p17, 1);
+  assert.equal(state.queueWaitCounts?.p6 ?? 0, 0);
+
+  // Match 2: Team A reaches 2 consecutive matches and exits.
+  // p16 & p17 waited a 2nd match (waitCount = 2), p6..p10 waited 1 (waitCount = 1).
+  // p16, p17, p6, p7, p8 enter; p9 & p10 remain in front of p1..p5.
+  state.currentMatch!.teamA.score = 1;
+  state = finishCurrentMatch(state);
+  assert.deepEqual(state.currentMatch!.teamA.playerIds, ['p16', 'p17', 'p6', 'p7', 'p8']);
+  assert.deepEqual(state.queue, ['p9', 'p10', 'p1', 'p2', 'p3', 'p4', 'p5']);
+  assert.equal(state.queueWaitCounts?.p16, 2);
+  assert.equal(state.queueWaitCounts?.p17, 2);
+
+  // Later, p11, p12, p13 (1 wait) and p16, p17 (2 waits) play on the same team and exit together.
+  // Even though p11..p13 arrived earlier, p16 & p17 accumulated more waits so they go ahead.
+  const sorted = sortExitingByWaitAndArrival(
+    ['p11', 'p12', 'p13', 'p16', 'p17'],
+    state.queueWaitCounts ?? {},
+    state.presentPlayers
+  );
+  assert.deepEqual(sorted, ['p16', 'p17', 'p11', 'p12', 'p13']);
+
+  // End day clears wait counts
+  const ended = endPlayingDay(state);
+  assert.deepEqual(ended.queueWaitCounts, {});
 });
