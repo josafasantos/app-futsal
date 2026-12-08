@@ -5,13 +5,12 @@ import { REPORT_PERIODS, filterReportHistory, type ReportPeriod } from '../utils
 
 export const ReportsView: React.FC = () => {
   const { state, historyLoading } = useApp();
-  const [reportTab, setReportTab] = useState<'goals' | 'matches' | 'history' | 'attendance'>('goals');
+  const [reportTab, setReportTab] = useState<'goals' | 'matches' | 'history'>('goals');
   const [period, setPeriod] = useState<ReportPeriod>('all');
 
   const players = new Map(Object.entries(state.players));
   const {
     matches: matchHistory,
-    attendance: attendanceHistory,
     description: periodDescription
   } = filterReportHistory(state.matchHistory, state.attendanceHistory, period);
 
@@ -77,8 +76,7 @@ export const ReportsView: React.FC = () => {
           {[
             { id: 'goals' as const, label: '⚽ Artilharia' },
             { id: 'matches' as const, label: '🏆 Vitórias & Jogos' },
-            { id: 'history' as const, label: '📜 Histórico' },
-            { id: 'attendance' as const, label: '📅 Presenças' }
+            { id: 'history' as const, label: '📜 Histórico' }
           ].map(t => (
             <button
               key={t.id}
@@ -115,7 +113,6 @@ export const ReportsView: React.FC = () => {
           </div>
           <p className="text-[11px] text-slate-400">
             {periodDescription} · {matchHistory.length} {matchHistory.length === 1 ? 'partida' : 'partidas'}
-            {reportTab === 'attendance' && ` · ${attendanceHistory.length} ${attendanceHistory.length === 1 ? 'dia' : 'dias'}`}
           </p>
         </div>
       </div>
@@ -264,47 +261,6 @@ export const ReportsView: React.FC = () => {
                 )}
               </div>
             ))
-          )}
-        </div>
-      )}
-
-      {/* Tab: Attendance / Presenças */}
-      {reportTab === 'attendance' && (
-        <div className="space-y-3">
-          {attendanceHistory.length === 0 ? (
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center text-slate-500 text-xs">
-              {historyLoading
-                ? 'Carregando histórico…'
-                : period !== 'all'
-                  ? 'Nenhum registro de presença neste período.'
-                  : 'Nenhum registro de presença arquivado.'}
-            </div>
-          ) : (
-            attendanceHistory.map(record => {
-              const presentNames = record.presentPlayers
-                .map(p => players.get(p.id))
-                .filter((p): p is NonNullable<typeof p> => Boolean(p))
-                .map(p => p.name);
-              return (
-                <div key={record.dayId} className="bg-slate-900 border border-slate-800 rounded-2xl p-4 text-xs space-y-2.5">
-                  <div className="flex justify-between items-center border-b border-slate-800 pb-2">
-                    <span className="font-semibold text-white">Pelada de {record.date}</span>
-                    <span className="text-emerald-400 font-semibold">{presentNames.length} presentes</span>
-                  </div>
-                  {presentNames.length === 0 ? (
-                    <p className="text-slate-500">Nenhum jogador cadastrado ativo neste registro.</p>
-                  ) : (
-                    <div className="flex flex-wrap gap-1.5">
-                      {presentNames.map((name, idx) => (
-                        <span key={`${record.dayId}-${idx}`} className="bg-slate-950 px-2.5 py-1 rounded-lg border border-slate-800 text-slate-200">
-                          {name}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })
           )}
         </div>
       )}

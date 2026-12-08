@@ -444,7 +444,7 @@ test('All three reports use current player names and drop deleted player identit
 
   // Filter to Último dia so match-reports (draw 1x1) is isolated for 33% assertion
   openTab('Último dia');
-  for (const label of ['Artilharia', 'Vitórias & Jogos', 'Histórico', 'Presenças']) {
+  for (const label of ['Artilharia', 'Vitórias & Jogos', 'Histórico']) {
     openTab(label);
     const before = content(render());
     assert.ok(before.includes(original.name), label);
@@ -452,19 +452,19 @@ test('All three reports use current player names and drop deleted player identit
     if (label === 'Vitórias & Jogos') {
       assert.ok(before.includes('33%'), 'Draw must count 1/3 points (33%)');
     }
-    if (label === 'Presenças') {
-      assert.ok(!before.includes('10/01/2026'), 'Older day must be excluded in Último dia');
+    if (label === 'Histórico') {
+      assert.ok(!before.includes('08:00'), 'Older match must be excluded in Último dia');
     }
   }
 
   openTab('Tempo total');
-  openTab('Presenças');
-  assert.ok(content(render()).includes('10/01/2026'), 'Tempo total includes older attendance day');
+  openTab('Histórico');
+  assert.ok(content(render()).includes('08:00'), 'Tempo total includes older match');
 
   const updatedName = 'Lucas Atualizado';
   state.players[original.id] = { ...original, name: updatedName };
   delete state.players[deleted.id];
-  for (const label of ['Artilharia', 'Vitórias & Jogos', 'Histórico', 'Presenças']) {
+  for (const label of ['Artilharia', 'Vitórias & Jogos', 'Histórico']) {
     openTab(label);
     const after = content(render());
     assert.ok(after.includes(updatedName));
