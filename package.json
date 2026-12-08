@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc && vite build && node scripts/generate-precache.mjs",
     "preview": "vite preview",
-    "test": "node --experimental-strip-types --test tests/domain.test.ts tests/state.test.ts tests/access.test.ts tests/sync.test.ts",
+    "test": "node --experimental-strip-types --test tests/domain.test.ts tests/state.test.ts tests/access.test.ts tests/sync.test.ts tests/reports.test.ts",
     "test:offline": "node --test tests/offline.test.mjs",
     "test:rules": "firebase emulators:exec --only firestore --project demo-app-futsal \"node --experimental-strip-types --test tests/firestore.test.ts\""
   },

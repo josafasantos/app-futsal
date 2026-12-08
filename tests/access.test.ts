@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import { getInitialState, startInitialMatch } from '../src/utils/domain.ts';
 import * as domain from '../src/utils/domain.ts';
+import * as reports from '../src/utils/reports.ts';
 import * as testSession from '../src/data/testSession.ts';
 import { readAppState } from '../src/utils/state.ts';
 
@@ -377,29 +378,52 @@ test('All three reports use current player names and drop deleted player identit
   const state = getInitialState();
   const original = state.players.p1;
   const deleted = state.players.p2;
-  state.matchHistory = [{
-    id: 'match-reports', dayId: 'day-reports', playedAt: '09:00', timestamp: 1, winner: 'DRAW',
-    teamA: { name: 'Time Azul', playerIds: [original.id], playerNames: [original.name], score: 1 },
-    teamB: { name: 'Time Vermelho', playerIds: [deleted.id], playerNames: [deleted.name], score: 1 },
-    goals: [
-      { id: 'goal-1', team: 'A', playerId: original.id, playerName: original.name, minute: 2, timestamp: 1 },
-      { id: 'goal-2', team: 'B', playerId: deleted.id, playerName: deleted.name, minute: 7, timestamp: 2 }
-    ]
-  }];
+  const oldDay = new Date(2026, 0, 10, 20, 0, 0).getTime();
+  const recentDay = new Date(2026, 11, 1, 20, 0, 0).getTime();
+  state.matchHistory = [
+    {
+      id: 'match-reports', dayId: 'day-2026-12-01-a', playedAt: '09:00', timestamp: recentDay, winner: 'DRAW',
+      teamA: { name: 'Time Azul', playerIds: [original.id], playerNames: [original.name], score: 1 },
+      teamB: { name: 'Time Vermelho', playerIds: [deleted.id], playerNames: [deleted.name], score: 1 },
+      goals: [
+        { id: 'goal-1', team: 'A', playerId: original.id, playerName: original.name, minute: 2, timestamp: recentDay },
+        { id: 'goal-2', team: 'B', playerId: deleted.id, playerName: deleted.name, minute: 7, timestamp: recentDay + 1 }
+      ]
+    },
+    {
+      id: 'match-old', dayId: 'day-2026-01-10-b', playedAt: '08:00', timestamp: oldDay, winner: 'A',
+      teamA: { name: 'Time Azul', playerIds: [original.id], playerNames: [original.name], score: 3 },
+      teamB: { name: 'Time Vermelho', playerIds: [deleted.id], playerNames: [deleted.name], score: 0 },
+      goals: []
+    }
+  ];
 
-  state.attendanceHistory = [{
-    dayId: 'day-reports', date: '08/12/2026', completed: true,
-    confirmedPlayers: [{ id: original.id, name: original.name }, { id: deleted.id, name: deleted.name }],
-    presentPlayers: [{ id: original.id, name: original.name }, { id: deleted.id, name: deleted.name }]
-  }];
+  state.attendanceHistory = [
+    {
+      dayId: 'day-2026-12-01-a', date: '01/12/2026', completed: true,
+      confirmedPlayers: [{ id: original.id, name: original.name }, { id: deleted.id, name: deleted.name }],
+      presentPlayers: [{ id: original.id, name: original.name }, { id: deleted.id, name: deleted.name }]
+    },
+    {
+      dayId: 'day-2026-01-10-b', date: '10/01/2026', completed: true,
+      confirmedPlayers: [{ id: original.id, name: original.name }],
+      presentPlayers: [{ id: original.id, name: original.name }]
+    }
+  ];
 
-  let tab = 'goals';
+  let hook = 0;
+  const hooks: unknown[] = [];
   const jsx = (type: unknown, props: any) => ({ type, props });
   const module = { exports: {} as { ReportsView: () => any } };
   const requireMock = (id: string) => {
-    if (id === 'react') return { useState: () => [tab, (value: string) => { tab = value; }] };
+    if (id === 'react') return { useState: (initial: unknown) => {
+      const index = hook++;
+      if (!(index in hooks)) hooks[index] = initial;
+      return [hooks[index], (value: unknown) => { hooks[index] = value; }];
+    } };
     if (id === 'react/jsx-runtime') return { jsx, jsxs: jsx };
     if (id === 'lucide-react') return { BarChart3: 'Chart', Clock: 'Clock' };
+    if (id.includes('utils/reports')) return reports;
     if (id.includes('context/AppContext')) return { useApp: () => ({ state, historyLoading: false }) };
     throw new Error(`Unexpected import ${id}`);
   };
@@ -407,6 +431,7 @@ test('All three reports use current player names and drop deleted player identit
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX }
   }).outputText;
   vm.runInNewContext(source, { exports: module.exports, require: requireMock });
+  const render = () => { hook = 0; return module.exports.ReportsView(); };
   const nodes = (element: any): any[] => !element || typeof element !== 'object' ? []
     : Array.isArray(element) ? element.flatMap(nodes) : [element, ...nodes(element.props?.children)];
   const content = (element: any): string => {
@@ -414,31 +439,40 @@ test('All three reports use current player names and drop deleted player identit
     if (Array.isArray(element)) return element.map(content).join('');
     return element?.props ? content(element.props.children) : '';
   };
-  const openTab = (label: string) => nodes(module.exports.ReportsView()).find(node =>
+  const openTab = (label: string) => nodes(render()).find(node =>
     node.type === 'button' && content(node).includes(label)).props.onClick();
 
+  // Filter to Último dia so match-reports (draw 1x1) is isolated for 33% assertion
+  openTab('Último dia');
   for (const label of ['Artilharia', 'Vitórias & Jogos', 'Histórico', 'Presenças']) {
     openTab(label);
-    const before = content(module.exports.ReportsView());
+    const before = content(render());
     assert.ok(before.includes(original.name), label);
     assert.ok(before.includes(deleted.name), label);
     if (label === 'Vitórias & Jogos') {
       assert.ok(before.includes('33%'), 'Draw must count 1/3 points (33%)');
     }
+    if (label === 'Presenças') {
+      assert.ok(!before.includes('10/01/2026'), 'Older day must be excluded in Último dia');
+    }
   }
+
+  openTab('Tempo total');
+  openTab('Presenças');
+  assert.ok(content(render()).includes('10/01/2026'), 'Tempo total includes older attendance day');
 
   const updatedName = 'Lucas Atualizado';
   state.players[original.id] = { ...original, name: updatedName };
   delete state.players[deleted.id];
   for (const label of ['Artilharia', 'Vitórias & Jogos', 'Histórico', 'Presenças']) {
     openTab(label);
-    const after = content(module.exports.ReportsView());
+    const after = content(render());
     assert.ok(after.includes(updatedName));
     assert.ok(!after.includes(original.name));
     assert.ok(!after.includes(deleted.name));
   }
   openTab('Histórico');
-  const history = content(module.exports.ReportsView());
+  const history = content(render());
   assert.ok(history.includes('Time Azul (1)'));
   assert.ok(history.includes('(1) Time Vermelho'));
   assert.ok(history.includes("Time Vermelho (7')"));

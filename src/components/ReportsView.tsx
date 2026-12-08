@@ -1,13 +1,19 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { BarChart3, Clock } from 'lucide-react';
+import { REPORT_PERIODS, filterReportHistory, type ReportPeriod } from '../utils/reports';
 
 export const ReportsView: React.FC = () => {
   const { state, historyLoading } = useApp();
   const [reportTab, setReportTab] = useState<'goals' | 'matches' | 'history' | 'attendance'>('goals');
+  const [period, setPeriod] = useState<ReportPeriod>('all');
 
   const players = new Map(Object.entries(state.players));
-  const matchHistory = state.matchHistory;
+  const {
+    matches: matchHistory,
+    attendance: attendanceHistory,
+    description: periodDescription
+  } = filterReportHistory(state.matchHistory, state.attendanceHistory, period);
 
   // 1. Goal Scorers calculation (Artilharia)
   const goalCounts = new Map<string, { id: string; name: string; count: number }>();
@@ -87,6 +93,31 @@ export const ReportsView: React.FC = () => {
             </button>
           ))}
         </div>
+
+        {/* Period Filter */}
+        <div className="mt-3 space-y-1.5">
+          <div role="group" aria-label="Filtrar por período" className="flex flex-wrap gap-1.5 text-xs">
+            {REPORT_PERIODS.map(p => (
+              <button
+                key={p.id}
+                type="button"
+                aria-pressed={period === p.id}
+                onClick={() => setPeriod(p.id)}
+                className={`px-3 py-1.5 rounded-lg border font-medium transition-colors ${
+                  period === p.id
+                    ? 'bg-emerald-950/80 border-emerald-700 text-emerald-300 font-semibold shadow-sm'
+                    : 'bg-slate-950/60 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          <p className="text-[11px] text-slate-400">
+            {periodDescription} · {matchHistory.length} {matchHistory.length === 1 ? 'partida' : 'partidas'}
+            {reportTab === 'attendance' && ` · ${attendanceHistory.length} ${attendanceHistory.length === 1 ? 'dia' : 'dias'}`}
+          </p>
+        </div>
       </div>
 
       {/* Content per Tab */}
@@ -102,7 +133,11 @@ export const ReportsView: React.FC = () => {
           <div className="divide-y divide-slate-800/60 max-h-[500px] overflow-y-auto">
             {sortedScorers.length === 0 ? (
               <div className="p-8 text-center text-slate-500 text-xs">
-                {historyLoading ? 'Carregando histórico…' : 'Nenhum gol registrado com autor nas partidas concluídas.'}
+                {historyLoading
+                  ? 'Carregando histórico…'
+                  : period !== 'all'
+                    ? 'Nenhum gol registrado com autor neste período.'
+                    : 'Nenhum gol registrado com autor nas partidas concluídas.'}
               </div>
             ) : (
               sortedScorers.map((s, idx) => (
@@ -142,7 +177,11 @@ export const ReportsView: React.FC = () => {
           <div className="divide-y divide-slate-800/60 max-h-[500px] overflow-y-auto">
             {sortedStats.length === 0 ? (
               <div className="p-8 text-center text-slate-500 text-xs">
-                Nenhuma partida registrada ainda.
+                {historyLoading
+                  ? 'Carregando histórico…'
+                  : period !== 'all'
+                    ? 'Nenhuma partida registrada neste período.'
+                    : 'Nenhuma partida registrada ainda.'}
               </div>
             ) : (
               sortedStats.map((s, idx) => {
@@ -175,7 +214,11 @@ export const ReportsView: React.FC = () => {
         <div className="space-y-3">
           {matchHistory.length === 0 ? (
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center text-slate-500 text-xs">
-              Nenhuma partida finalizada no histórico.
+              {historyLoading
+                ? 'Carregando histórico…'
+                : period !== 'all'
+                  ? 'Nenhuma partida registrada neste período.'
+                  : 'Nenhuma partida finalizada no histórico.'}
             </div>
           ) : (
             matchHistory.map((m, idx) => (
@@ -228,12 +271,16 @@ export const ReportsView: React.FC = () => {
       {/* Tab: Attendance / Presenças */}
       {reportTab === 'attendance' && (
         <div className="space-y-3">
-          {state.attendanceHistory.length === 0 ? (
+          {attendanceHistory.length === 0 ? (
             <div className="bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center text-slate-500 text-xs">
-              {historyLoading ? 'Carregando histórico…' : 'Nenhum registro de presença arquivado.'}
+              {historyLoading
+                ? 'Carregando histórico…'
+                : period !== 'all'
+                  ? 'Nenhum registro de presença neste período.'
+                  : 'Nenhum registro de presença arquivado.'}
             </div>
           ) : (
-            state.attendanceHistory.map(record => {
+            attendanceHistory.map(record => {
               const presentNames = record.presentPlayers
                 .map(p => players.get(p.id))
                 .filter((p): p is NonNullable<typeof p> => Boolean(p))
