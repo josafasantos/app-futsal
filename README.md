@@ -43,7 +43,7 @@ Em outra instalação sem essa configuração, o jogo continua público em um di
 ## Partidas e rodízio
 
 - Formatos 4x4, 5x5 ou 6x6; duração entre 5 e 20 minutos.
-- Os dois times estreiam juntos. A cada rodízio, uma equipe permanece e a outra entra da fila. O vencedor fica até o limite configurado de duas ou três partidas. Ao atingir o limite, ele volta ao fim da fila e o adversário permanece.
+- Os dois times estreiam juntos. A cada rodízio, uma equipe permanece e a outra entra da fila. O vencedor fica até o limite configurado de duas ou três partidas. Ao atingir o limite, ele volta ao fim da fila e o adversário permanece. Quem já está aguardando na fila mantém sua posição; quem sai de quadra entra ao fim da fila ordenado por mais partidas de espera acumuladas desde a chegada (desempatando por ordem de chegada).
 - Só o empate na primeira partida do dia pede o vencedor dos pênaltis para decidir quem fica. O placar e as estatísticas registram o empate no tempo normal.
 - Nos empates seguintes, quem completou dois jogos consecutivos sai. Quem jogou menos permanece.
 - A confirmação do resultado permite editar a próxima escalação dos dois times, inclusive de quem permanece. Dá para trocar jogadores entre os times ou com a fila. Azul fica à esquerda e vermelho à direita.
@@ -51,7 +51,7 @@ Em outra instalação sem essa configuração, o jogo continua público em um di
 - Tamanho dos times e limite de permanência só podem ser alterados antes do sorteio ou com o dia encerrado.
 - Um jogador em quadra deve ser substituído antes de retirar sua presença. Cadastros de jogadores presentes não podem ser excluídos.
 - Finalizar o dia salva a partida com atividade (gols, placar ou cronômetro utilizado). A próxima partida ainda intocada, criada automaticamente pelo rodízio, não gera um resultado vazio.
-- O registro de presença arquivado ao finalizar o dia inclui quem compareceu e depois foi embora.
+- O registro de presença arquivado ao finalizar o dia inclui quem compareceu e depois foi embora e pode ser consultado na aba **Presenças** em **Relatórios**.
 - Substituídos e substitutos recebem participação. Quem troca de time recebe um único resultado, pelo time final. Partidas antigas não têm dados suficientes para reconstruir substituições anteriores à correção.
 
 ## Sincronização e históricos

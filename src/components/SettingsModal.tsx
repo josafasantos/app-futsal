@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { X, Check, RotateCcw, AlertTriangle } from 'lucide-react';
 import { ConfirmModal } from './ConfirmModal';
@@ -16,14 +16,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
 
   const [showResetDemoConfirm, setShowResetDemoConfirm] = useState(false);
   const [showClearHistoryConfirm, setShowClearHistoryConfirm] = useState(false);
+  const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+    const element = dialogRef.current;
+    element?.showModal?.();
+    return () => element?.close?.();
+  }, []);
 
   const handleSave = () => {
     updateSettings({
@@ -36,17 +35,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
 
   return (
     <>
-      <div
-        role="dialog"
-        aria-modal="true"
+      <dialog
+        ref={dialogRef}
         aria-labelledby="settings-modal-title"
+        onCancel={e => { e.preventDefault(); onClose(); }}
         onClick={(e) => {
           if (e.target === e.currentTarget) onClose();
         }}
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-in fade-in duration-150"
+        className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-2xl border border-slate-800 bg-slate-900 p-0 text-slate-100 shadow-2xl backdrop:bg-black/75 backdrop:backdrop-blur-sm"
       >
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md overflow-hidden shadow-2xl">
-          <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+        <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
             <h2 id="settings-modal-title" className="font-bold text-white text-base">Configurações da Partida</h2>
             <button
               onClick={onClose}
@@ -173,8 +171,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onClose }) => {
               <span>Salvar Alterações</span>
             </button>
           </div>
-        </div>
-      </div>
+      </dialog>
 
       {showResetDemoConfirm && (
         <ConfirmModal

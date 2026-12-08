@@ -46,12 +46,15 @@ test('Public reads and game controls work without a password', async () => {
   await assertSucceeds(updateDoc(ref, { 'currentMatch.hasStarted': true,
     'currentMatch.timer': { accumulatedSeconds: 0, isRunning: true, lastStartedAt: Date.now() } }));
   await assertSucceeds(updateDoc(ref, { queue: ['p12', 'p11'] }));
+  await assertSucceeds(updateDoc(ref, { queueWaitCounts: { p11: 1, p12: 2 } }));
 });
 
 test('Public clients cannot change settings, registrations, rules, day state or histories', async () => {
   const ref = doc(guest, 'peladas', 'current');
   for (const update of [{ 'settings.teamSize': 4 }, { players: {} }, { rules: 'changed' },
     { dayActive: false, dayId: null, currentMatch: null }, { dayId: 'another-day' },
+    { preparedConfirmed: { p1: { id: 'p1', name: 'Lucas Silva', confirmedAt: 1 } } },
+    { dayConfirmed: { p1: { id: 'p1', name: 'Lucas Silva', confirmedAt: 1 } } },
     { matchHistory: [{}] }, { historyEpoch: 'reset' }]) {
     await assertFails(updateDoc(ref, update));
   }
@@ -74,8 +77,10 @@ test('Administrator can configure, register, end and start days', async () => {
 test('Malformed state and duplicate court/queue players are rejected by the server', async () => {
   const ref = doc(guest, 'peladas', 'current');
   const state = readAppState((await getDoc(ref)).data());
+  const oversizedWaitCounts = Object.fromEntries(Array.from({ length: 201 }, (_, i) => [`p${i}`, 1]));
   for (const update of [{ currentMatch: {} }, { 'currentMatch.teamA.score': -1 },
-    { 'currentMatch.timer': { isRunning: 'yes' } }, { queue: [state.currentMatch!.teamA.playerIds[0]] }]) {
+    { 'currentMatch.timer': { isRunning: 'yes' } }, { queue: [state.currentMatch!.teamA.playerIds[0]] },
+    { queueWaitCounts: 'invalid' }, { queueWaitCounts: oversizedWaitCounts }]) {
     await assertFails(updateDoc(ref, update));
   }
 });

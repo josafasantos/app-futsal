@@ -35,7 +35,8 @@ service cloud.firestore {
         d.settings.teamSize in [4, 5, 6] && d.settings.maxConsecutiveMatches in [2, 3] &&
         d.settings.matchDurationMinutes is int && d.settings.matchDurationMinutes >= 5 && d.settings.matchDurationMinutes <= 20 &&
         d.settings.maxConfirmed is int && d.settings.maxConfirmed >= 1 && d.settings.maxConfirmed <= 200 &&
-        d.preparedConfirmed is map && d.dayConfirmed is map &&
+        d.preparedConfirmed is map && d.preparedConfirmed.size() <= 200 &&
+        d.dayConfirmed is map && d.dayConfirmed.size() <= 200 &&
         d.presentPlayers is list && d.presentPlayers.size() <= 200 &&
         d.get('dayAttendees', []) is list && d.get('dayAttendees', []).size() <= 200 &&
         d.queue is list && d.queue.size() <= 200 && d.queue.toSet().size() == d.queue.size() &&
@@ -69,7 +70,7 @@ service cloud.firestore {
       allow create: if admin() && validState(request.resource.data) && request.resource.data.get('lastMatchResult', null) == null;
       allow update: if validState(request.resource.data) && validLastResultChange() && (admin() ||
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'preparedConfirmed', 'dayConfirmed', 'presentPlayers', 'dayAttendees', 'queue', 'queueWaitCounts', 'hasPlayedToday', 'currentMatch', 'lastMatchResult'
+          'presentPlayers', 'dayAttendees', 'queue', 'queueWaitCounts', 'hasPlayedToday', 'currentMatch', 'lastMatchResult'
         ]));
       allow delete: if false;
       match /history/{recordId} {

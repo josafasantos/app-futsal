@@ -37,6 +37,8 @@ test('Valid saved state round-trips and malformed storage is rejected', () => {
     { ...getInitialState(), settings: { ...getInitialState().settings, teamSize: 0 } },
     { ...getInitialState(), matchHistory: [{}] },
     { ...getInitialState(), queue: ['p1', 'p1'] },
+    { ...getInitialState(), queueWaitCounts: { p1: -1 } },
+    { ...getInitialState(), queueWaitCounts: { p1: 'bad' } },
     { ...getInitialState(), presentPlayers: [{ id: 'p1', name: null }] }]) {
     assert.throws(() => readAppState(malformed));
   }

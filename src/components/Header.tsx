@@ -1,14 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { Play, Square, Settings as SettingsIcon, Download, Cloud, CloudOff, RefreshCw } from 'lucide-react';
+import { Play, Square, Settings as SettingsIcon, Cloud, CloudOff, RefreshCw } from 'lucide-react';
 import { SettingsModal } from './SettingsModal';
 import { PasswordPromptModal } from './PasswordPromptModal';
 import { ConfirmModal } from './ConfirmModal';
-
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
-}
+import { InstallAppButton } from './InstallAppButton';
 
 export const Header: React.FC = () => {
   const { state, syncStatus, startDay, endDay, testMode, switchMode } = useApp();
@@ -16,35 +12,6 @@ export const Header: React.FC = () => {
   const [showPasswordPrompt, setShowPasswordPrompt] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showEndDayConfirm, setShowEndDayConfirm] = useState(false);
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [isStandalone, setIsStandalone] = useState(false);
-
-  useEffect(() => {
-    // Check if already in standalone mode (PWA installed)
-    const checkStandalone = window.matchMedia('(display-mode: standalone)').matches;
-    setIsStandalone(checkStandalone);
-
-    const handleBeforeInstall = (e: Event) => {
-      e.preventDefault();
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
-    };
-
-    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
-    return () => window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
-  }, []);
-
-  const handleInstallClick = async () => {
-    if (deferredPrompt) {
-      await deferredPrompt.prompt();
-      const choice = await deferredPrompt.userChoice;
-      if (choice.outcome === 'accepted') {
-        setDeferredPrompt(null);
-      }
-    } else {
-      // iOS / generic instructions
-      alert('Para instalar no celular:\n\n• No Android/Chrome: use o menu (⋮) e toque em "Instalar aplicativo".\n• No iPhone (Safari): toque no botão Compartilhar (⎋) e selecione "Adicionar à Tela de Início".');
-    }
-  };
 
   const handleEndDayClick = () => {
     setShowEndDayConfirm(true);
@@ -83,17 +50,8 @@ export const Header: React.FC = () => {
 
           {/* Controls & Actions */}
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-            {/* Install PWA Button (when not already running standalone) */}
-            {!isStandalone && (
-              <button
-                onClick={handleInstallClick}
-                className="bg-emerald-950/80 hover:bg-emerald-900/90 border border-emerald-700/70 text-emerald-300 font-semibold text-xs min-h-9 px-2 sm:px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors shadow-sm"
-                title="Instalar como aplicativo no celular ou computador"
-              >
-                <Download size={13} />
-                <span className="hidden sm:inline">Instalar App</span>
-              </button>
-            )}
+            {/* Install PWA Button (hidden when already running standalone) */}
+            <InstallAppButton />
 
             {/* Cloud Sync Status */}
             {!testMode && syncStatus === 'synced' && (

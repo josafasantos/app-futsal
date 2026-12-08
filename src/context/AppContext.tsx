@@ -43,8 +43,7 @@ interface AppContextType {
   editPlayer: (id: string, name: string, nickname?: string) => void;
   togglePlayerInactive: (id: string) => void;
   deletePlayer: (id: string) => void;
-  // Pre-list and check-in
-  togglePreparedConfirmed: (playerId: string) => void;
+  // Check-in and presence
   checkInPlayer: (playerId: string) => void;
   removePresence: (playerId: string) => void;
   deferPlayerInQueue: (playerId: string) => void;
@@ -208,7 +207,7 @@ export const AppProvider: React.FC<{ children: ReactNode; testMode: boolean; onM
     updateAndSync(prev => {
       if (prev.dayActive) return prev;
       return { ...prev, dayActive: true, dayId, dayConfirmed: { ...prev.preparedConfirmed },
-        preparedConfirmed: {}, presentPlayers: [], dayAttendees: [], queue: [], hasPlayedToday: [], currentMatch: null };
+        preparedConfirmed: {}, presentPlayers: [], dayAttendees: [], queue: [], queueWaitCounts: {}, hasPlayedToday: [], currentMatch: null };
     }, { admin: true });
   }, true);
 
@@ -273,42 +272,16 @@ export const AppProvider: React.FC<{ children: ReactNode; testMode: boolean; onM
       }
       const nextPlayers = { ...prev.players };
       delete nextPlayers[id];
+      const nextWaitCounts = { ...(prev.queueWaitCounts ?? {}) };
+      delete nextWaitCounts[id];
       return {
         ...prev,
         preparedConfirmed: Object.fromEntries(Object.entries(prev.preparedConfirmed).filter(([key]) => key !== id)),
         dayConfirmed: Object.fromEntries(Object.entries(prev.dayConfirmed).filter(([key]) => key !== id)),
+        queueWaitCounts: nextWaitCounts,
         players: nextPlayers
       };
     }, { admin: true });
-  };
-
-  // Pre-list toggle
-  const togglePreparedConfirmed = (playerId: string) => {
-    updateAndSync(prev => {
-      const targetMap = prev.dayActive ? prev.dayConfirmed : prev.preparedConfirmed;
-      const isAlready = !!targetMap[playerId];
-      const player = prev.players[playerId];
-      if (!player) return prev;
-
-      if (isAlready) {
-        const updated = { ...targetMap };
-        delete updated[playerId];
-        return prev.dayActive
-          ? { ...prev, dayConfirmed: updated }
-          : { ...prev, preparedConfirmed: updated };
-      } else {
-        if (Object.keys(targetMap).length >= prev.settings.maxConfirmed) {
-          throw new Error(`Limite de vagas atingido (${prev.settings.maxConfirmed} pessoas).`);
-        }
-        const updated = {
-          ...targetMap,
-          [playerId]: { id: player.id, name: player.name, confirmedAt: Date.now() }
-        };
-        return prev.dayActive
-          ? { ...prev, dayConfirmed: updated }
-          : { ...prev, preparedConfirmed: updated };
-      }
-    });
   };
 
   // Check-in (confirm arrival)
@@ -540,7 +513,6 @@ export const AppProvider: React.FC<{ children: ReactNode; testMode: boolean; onM
         editPlayer,
         togglePlayerInactive,
         deletePlayer,
-        togglePreparedConfirmed,
         checkInPlayer,
         removePresence,
         deferPlayerInQueue,

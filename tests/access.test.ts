@@ -14,7 +14,7 @@ test('Opening match settings always requires password, including after an unlock
   const jsx = (type: unknown, props: any) => ({ type, props });
   const module = { exports: {} as { Header: () => any } };
   const requireMock = (id: string) => {
-    if (id === 'react') return { useEffect: () => {}, useState: (initial: unknown) => {
+    if (id === 'react') return { useEffect: () => {}, useRef: (value: unknown) => ({ current: value }), useState: (initial: unknown) => {
       const index = hook++;
       if (!(index in hooks)) hooks[index] = initial;
       return [hooks[index], (value: unknown) => { hooks[index] = value; }];
@@ -25,6 +25,7 @@ test('Opening match settings always requires password, including after an unlock
     if (id.includes('PasswordPromptModal')) return { PasswordPromptModal: 'PasswordPromptModal', isSessionUnlocked: () => true };
     if (id.includes('SettingsModal')) return { SettingsModal: 'SettingsModal' };
     if (id.includes('ConfirmModal')) return { ConfirmModal: 'ConfirmModal' };
+    if (id.includes('InstallAppButton')) return { InstallAppButton: 'InstallAppButton' };
     throw new Error(`Unexpected import ${id}`);
   };
   const source = ts.transpileModule(readFileSync('src/components/Header.tsx', 'utf8'), {
@@ -108,7 +109,7 @@ test('Registration and player editing ask for password on every opening despite 
   const jsx = (type: unknown, props: any) => ({ type, props });
   const module = { exports: {} as { PresenceView: () => any } };
   const requireMock = (id: string) => {
-    if (id === 'react') return { useEffect: () => {}, useState: (initial: unknown) => {
+    if (id === 'react') return { useEffect: () => {}, useRef: (value: unknown) => ({ current: value }), useState: (initial: unknown) => {
       const index = hook++;
       if (!(index in hooks)) hooks[index] = initial;
       return [hooks[index], (value: unknown) => { hooks[index] = value; }];
@@ -386,6 +387,12 @@ test('All three reports use current player names and drop deleted player identit
     ]
   }];
 
+  state.attendanceHistory = [{
+    dayId: 'day-reports', date: '08/12/2026', completed: true,
+    confirmedPlayers: [{ id: original.id, name: original.name }, { id: deleted.id, name: deleted.name }],
+    presentPlayers: [{ id: original.id, name: original.name }, { id: deleted.id, name: deleted.name }]
+  }];
+
   let tab = 'goals';
   const jsx = (type: unknown, props: any) => ({ type, props });
   const module = { exports: {} as { ReportsView: () => any } };
@@ -410,23 +417,27 @@ test('All three reports use current player names and drop deleted player identit
   const openTab = (label: string) => nodes(module.exports.ReportsView()).find(node =>
     node.type === 'button' && content(node).includes(label)).props.onClick();
 
-  for (const label of ['Artilharia', 'Vitórias & Jogos', 'Histórico']) {
+  for (const label of ['Artilharia', 'Vitórias & Jogos', 'Histórico', 'Presenças']) {
     openTab(label);
     const before = content(module.exports.ReportsView());
     assert.ok(before.includes(original.name), label);
     assert.ok(before.includes(deleted.name), label);
+    if (label === 'Vitórias & Jogos') {
+      assert.ok(before.includes('33%'), 'Draw must count 1/3 points (33%)');
+    }
   }
 
   const updatedName = 'Lucas Atualizado';
   state.players[original.id] = { ...original, name: updatedName };
   delete state.players[deleted.id];
-  for (const label of ['Artilharia', 'Vitórias & Jogos', 'Histórico']) {
+  for (const label of ['Artilharia', 'Vitórias & Jogos', 'Histórico', 'Presenças']) {
     openTab(label);
     const after = content(module.exports.ReportsView());
     assert.ok(after.includes(updatedName));
     assert.ok(!after.includes(original.name));
     assert.ok(!after.includes(deleted.name));
   }
+  openTab('Histórico');
   const history = content(module.exports.ReportsView());
   assert.ok(history.includes('Time Azul (1)'));
   assert.ok(history.includes('(1) Time Vermelho'));

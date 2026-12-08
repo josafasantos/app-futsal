@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import {
   UserCheck,
@@ -42,6 +42,14 @@ export const PresenceView: React.FC = () => {
   const [editName, setEditName] = useState('');
   const [editNickname, setEditNickname] = useState('');
   const [playerToDelete, setPlayerToDelete] = useState<{ id: string; name: string } | null>(null);
+  const manageDialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const element = manageDialogRef.current;
+    if (!showManageModal) return;
+    element?.showModal?.();
+    return () => element?.close?.();
+  }, [showManageModal]);
 
   const presentCount = state.presentPlayers.length;
   const allPlayers = playersInAlphabeticalOrder(state.players);
@@ -255,7 +263,7 @@ export const PresenceView: React.FC = () => {
                       <button
                         disabled={!state.dayActive || player.inactive}
                         onClick={() => checkInPlayer(player.id)}
-                        className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm transition-colors flex items-center gap-1"
+                        className="px-3.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white shadow-sm transition-colors flex items-center gap-1"
                       >
                         <Check size={13} />
                         <span>Chegou</span>
@@ -271,8 +279,14 @@ export const PresenceView: React.FC = () => {
 
       {/* Modal: Gerenciar Cadastros */}
       {showManageModal && (
-        <div role="dialog" aria-modal="true" aria-labelledby="manage-players-title" className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-3 sm:p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full min-w-0 max-w-lg overflow-hidden shadow-2xl flex flex-col max-h-[90dvh]">
+        <dialog
+          ref={manageDialogRef}
+          aria-labelledby="manage-players-title"
+          onCancel={e => { e.preventDefault(); setShowManageModal(false); }}
+          onClick={e => { if (e.target === e.currentTarget) setShowManageModal(false); }}
+          className="m-auto w-[calc(100%-1.5rem)] max-w-lg max-h-[90dvh] overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 p-0 text-slate-100 shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm"
+        >
+          <div className="flex flex-col max-h-[90dvh] min-w-0">
             <div className="shrink-0 px-4 sm:px-5 py-4 border-b border-slate-800 flex items-center justify-between gap-2">
               <h3 id="manage-players-title" className="min-w-0 font-bold text-white text-base flex items-center gap-2">
                 <Users size={18} className="text-emerald-400" />
@@ -416,7 +430,7 @@ export const PresenceView: React.FC = () => {
               </button>
             </div>
           </div>
-        </div>
+        </dialog>
       )}
 
       {showPasswordPrompt && (

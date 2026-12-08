@@ -49,8 +49,16 @@ export const CourtView: React.FC = () => {
   // Live timer tick when running
   React.useEffect(() => {
     if (!match?.timer.isRunning) return;
+    setNow(Date.now());
     const interval = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(interval);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') setNow(Date.now());
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [match?.timer.isRunning]);
 
   // Format seconds to MM:SS
@@ -443,6 +451,7 @@ export const CourtView: React.FC = () => {
               {nextTeamPlayerIds.map((id, index) => {
                 const player = state.players[id];
                 const isFirstTimer = !state.hasPlayedToday.includes(id);
+                const waited = state.queueWaitCounts?.[id] ?? 0;
                 return (
                   <span
                     key={id}
@@ -455,6 +464,14 @@ export const CourtView: React.FC = () => {
                     {isFirstTimer && (
                       <span className="text-[10px] bg-emerald-950 text-emerald-400 border border-emerald-800 px-1.5 py-0.2 rounded font-semibold">
                         1ª Partida
+                      </span>
+                    )}
+                    {waited > 0 && (
+                      <span
+                        className="text-[10px] bg-amber-950/70 text-amber-300 border border-amber-800/70 px-1.5 py-0.2 rounded font-semibold"
+                        title="Partidas aguardadas na fila desde a chegada"
+                      >
+                        {waited} {waited === 1 ? 'espera' : 'esperas'}
                       </span>
                     )}
                   </span>

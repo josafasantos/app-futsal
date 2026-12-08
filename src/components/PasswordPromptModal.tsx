@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Lock, X, Check } from 'lucide-react';
 import { acceptsTestPassword } from '../data/testSession';
 
@@ -23,14 +23,13 @@ export const PasswordPromptModal: React.FC<PasswordPromptModalProps> = ({
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+    const element = dialogRef.current;
+    element?.showModal?.();
+    return () => element?.close?.();
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -61,22 +60,22 @@ export const PasswordPromptModal: React.FC<PasswordPromptModalProps> = ({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
+    <dialog
+      ref={dialogRef}
       aria-labelledby="password-prompt-title"
+      onCancel={e => { e.preventDefault(); onClose(); }}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 animate-in fade-in duration-200"
+      className="m-auto w-[calc(100%-2rem)] max-w-sm overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 p-0 text-slate-100 shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm"
     >
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-sm overflow-hidden shadow-2xl">
-        <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+      <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Lock size={18} className="text-emerald-400" />
             <h2 id="password-prompt-title" className="font-bold text-white text-base">{title}</h2>
           </div>
           <button
+            type="button"
             onClick={onClose}
             aria-label="Fechar"
             className="text-slate-400 hover:text-white p-1 rounded-lg transition-colors"
@@ -132,7 +131,6 @@ export const PasswordPromptModal: React.FC<PasswordPromptModalProps> = ({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </dialog>
   );
 };

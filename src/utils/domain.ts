@@ -24,7 +24,7 @@ export const DEFAULT_RULES = `REGRAS DA PELADA DE FUTSAL
 - No primeiro jogo: o vencedor fica e o perdedor sai. Se empatar, é decidido no pênalti (quem vencer os pênaltis fica).
 - A cada rodízio, um time permanece e o outro entra da fila. Se o vencedor atingir o limite de partidas, ele sai e o adversário permanece.
 - Depois do primeiro jogo do dia, o empate termina sem pênaltis. Quem completou 2 jogos consecutivos sai. Quem jogou menos permanece.
-- Quem sai vai individualmente para o fim da fila na ordem de escalação.
+- Quem já está na fila mantém sua posição. Quem sai vai para o fim da fila ordenado por mais partidas de espera acumuladas (desempatando por ordem de chegada).
 
 2. DURAÇÃO E TEMPO
 - Partidas cronometradas pelo app (padrão de 10 minutos corridos).
