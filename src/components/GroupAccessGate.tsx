@@ -25,13 +25,15 @@ export const GroupAccessGate: React.FC<GroupAccessGateProps> = ({ onEnterTestMod
     } catch (err) {
       const code = (err as { code?: string }).code;
       setError(
-        code === 'auth/network-request-failed'
+        code === 'auth/network-request-failed' || code === 'unavailable'
           ? 'Sem conexão. Conecte-se à internet para validar o código da pelada.'
           : code === 'auth/too-many-requests'
             ? 'Muitas tentativas. Aguarde alguns instantes e tente novamente.'
-            : code === 'auth/operation-not-allowed' || code === 'auth/configuration-not-found'
-              ? 'O acesso do grupo precisa ser configurado no Firebase.'
-              : 'Código incorreto ou sem permissão para este grupo.'
+            : code === 'auth/firebase-app-check-token-is-invalid'
+              ? 'Falha na verificação de segurança (App Check). Recarregue a página e tente novamente.'
+              : code === 'auth/operation-not-allowed' || code === 'auth/configuration-not-found'
+                ? 'O acesso do grupo precisa ser configurado no Firebase.'
+                : 'Código incorreto ou sem permissão para este grupo.'
       );
       setPassword('');
     } finally {

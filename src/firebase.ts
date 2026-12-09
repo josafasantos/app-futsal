@@ -1,4 +1,5 @@
 import { initializeApp } from 'firebase/app';
+import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 import { getFirestore } from 'firebase/firestore';
 
 const env = import.meta.env as (Partial<ImportMetaEnv> & Record<string, string | undefined>) | undefined;
@@ -13,16 +14,19 @@ export const firebaseConfig = {
 };
 
 export const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app);
-
 export const adminApp = initializeApp(firebaseConfig, 'admin');
-export const adminDb = getFirestore(adminApp);
 
 const recaptchaSiteKey = (env?.VITE_RECAPTCHA_SITE_KEY || '6LepDkMuAAAAADOeuCvwurTpQr9J5NFN-qnMo9_G').trim();
-if (typeof window !== 'undefined' && recaptchaSiteKey) {
-  void import('firebase/app-check').then(({ initializeAppCheck, ReCaptchaEnterpriseProvider }) => {
-    const provider = new ReCaptchaEnterpriseProvider(recaptchaSiteKey);
-    initializeAppCheck(app, { provider, isTokenAutoRefreshEnabled: true });
-    initializeAppCheck(adminApp, { provider, isTokenAutoRefreshEnabled: true });
-  }).catch(() => {});
+if (typeof window !== 'undefined' && typeof document !== 'undefined' && recaptchaSiteKey) {
+  initializeAppCheck(app, {
+    provider: new ReCaptchaEnterpriseProvider(recaptchaSiteKey),
+    isTokenAutoRefreshEnabled: true
+  });
+  initializeAppCheck(adminApp, {
+    provider: new ReCaptchaEnterpriseProvider(recaptchaSiteKey),
+    isTokenAutoRefreshEnabled: true
+  });
 }
+
+export const db = getFirestore(app);
+export const adminDb = getFirestore(adminApp);

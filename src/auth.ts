@@ -7,6 +7,12 @@ const env = import.meta.env as (Partial<ImportMetaEnv> & Record<string, string |
 let unlockedUid: string | null = null;
 let observingAdmin = false;
 let adminIdleTimer: ReturnType<typeof setTimeout> | null = null;
+let verifyingMemberSignIn = false;
+const memberListeners = new Set<(signedIn: boolean) => void>();
+
+function notifyMemberListeners(signedIn: boolean) {
+  for (const listener of memberListeners) listener(signedIn);
+}
 
 function clearAdminIdleTimer() {
   if (adminIdleTimer !== null) {
@@ -42,6 +48,7 @@ export async function unlockAdmin(password: string) {
   const email = env?.VITE_ADMIN_EMAIL || 'administrador@app-futsal.local';
   const { user } = await signInWithEmailAndPassword(auth, email, password);
   try {
+    await user.getIdToken(true);
     const access = await getDocFromServer(doc(adminDb, 'accessControl', 'admin'));
     if (!access.exists() || access.data().uid !== user.uid) throw new Error('Administrador não autorizado.');
     unlockedUid = user.uid;
@@ -69,17 +76,41 @@ export async function signInMember(password: string) {
   const auth = getAuth(app);
   await setPersistence(auth, browserLocalPersistence);
   const email = env?.VITE_MEMBER_EMAIL || 'pelada@app-futsal.local';
-  const { user } = await signInWithEmailAndPassword(auth, email, password);
+  verifyingMemberSignIn = true;
+  let signedIn = false;
   try {
-    const [memberAccess, adminAccess] = await Promise.all([
-      getDocFromServer(doc(db, 'accessControl', 'member')).catch(() => null),
-      getDocFromServer(doc(db, 'accessControl', 'admin')).catch(() => null)
-    ]);
-    const isMember = Boolean(memberAccess?.exists() && memberAccess.data().uid === user.uid);
-    const isAdmin = Boolean(adminAccess?.exists() && adminAccess.data().uid === user.uid);
-    if (!isMember && !isAdmin) throw new Error('Acesso não autorizado para este grupo.');
+    const { user } = await signInWithEmailAndPassword(auth, email, password);
+    signedIn = true;
+    await user.getIdToken(true);
+    let authorized = false;
+    let verificationError: unknown = null;
+    try {
+      const memberAccess = await getDocFromServer(doc(db, 'accessControl', 'member'));
+      authorized = Boolean(memberAccess.exists() && memberAccess.data().uid === user.uid);
+    } catch (error) {
+      verificationError = error;
+    }
+    if (!authorized) {
+      try {
+        const adminAccess = await getDocFromServer(doc(db, 'accessControl', 'admin'));
+        authorized = Boolean(adminAccess.exists() && adminAccess.data().uid === user.uid);
+      } catch (error) {
+        verificationError ??= error;
+      }
+    }
+    if (!authorized) {
+      if (verificationError) {
+        console.warn('Falha ao validar acesso do grupo:', verificationError);
+        throw verificationError;
+      }
+      throw new Error('Acesso não autorizado para este grupo.');
+    }
+    verifyingMemberSignIn = false;
+    notifyMemberListeners(true);
   } catch (error) {
-    await signOut(auth);
+    if (signedIn) await signOut(auth).catch(() => {});
+    verifyingMemberSignIn = false;
+    notifyMemberListeners(false);
     throw error;
   }
 }
@@ -96,17 +127,23 @@ export async function signOutMember() {
 export function observeMemberSession(onChange: (signedIn: boolean) => void): () => void {
   let cancelled = false;
   let unsubscribe = () => {};
+  const wrapped = (signedIn: boolean) => {
+    if (!cancelled) onChange(signedIn);
+  };
+  memberListeners.add(wrapped);
   void import('firebase/auth').then(({ getAuth, onAuthStateChanged }) => {
     if (cancelled) return;
     const auth = getAuth(app);
     unsubscribe = onAuthStateChanged(auth, user => {
-      if (!cancelled) onChange(Boolean(user));
+      if (cancelled || verifyingMemberSignIn) return;
+      wrapped(Boolean(user));
     });
   }).catch(() => {
-    if (!cancelled) onChange(false);
+    wrapped(false);
   });
   return () => {
     cancelled = true;
+    memberListeners.delete(wrapped);
     unsubscribe();
   };
 }
