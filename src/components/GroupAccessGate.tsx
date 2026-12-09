@@ -33,7 +33,9 @@ export const GroupAccessGate: React.FC<GroupAccessGateProps> = ({ onEnterTestMod
               ? 'Falha na verificação de segurança (App Check). Recarregue a página e tente novamente.'
               : code === 'auth/operation-not-allowed' || code === 'auth/configuration-not-found'
                 ? 'O acesso do grupo precisa ser configurado no Firebase.'
-                : 'Código incorreto ou sem permissão para este grupo.'
+                : code === 'permission-denied'
+                  ? 'Sem permissão nas regras de segurança do servidor. Recarregue a página ou tente novamente.'
+                  : 'Código incorreto ou sem permissão para este grupo.'
       );
       setPassword('');
     } finally {
