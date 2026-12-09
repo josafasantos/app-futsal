@@ -1,8 +1,11 @@
-import { collection, doc, getDocs, getDocsFromServer, limit, onSnapshot, query, runTransaction, where, writeBatch } from 'firebase/firestore';
+import { collection, doc, getDocs, getDocsFromServer, limit, onSnapshot, orderBy, query, runTransaction, where, writeBatch } from 'firebase/firestore';
 import type { Firestore } from 'firebase/firestore';
-import { db } from '../firebase.ts';
+import { adminDb, db } from '../firebase.ts';
 import type { AppState, MatchResult, DayAttendanceRecord } from '../types/index.ts';
 import { isAttendance, isMatchResult, readAppState } from '../utils/state.ts';
+
+const DEFAULT_HISTORY_LIMIT = 300;
+const HISTORY_PAGE_STEP = 300;
 
 const clean = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
 const epochOf = (state: AppState) => state.historyEpoch ?? 'legacy';
@@ -29,7 +32,8 @@ export async function hasPreviousMatchOnDay(state: AppState, database: Firestore
 
 export function subscribePelada(onState: (state: AppState, cached: boolean, historyReady: boolean) => void, onError: (error: unknown) => void,
   onEmpty: (cached: boolean) => void = () => {}, database: Firestore = db,
-  onHistoryActive: (setActive: (active: boolean) => void) => void = () => {}) {
+  onHistoryActive: (setActive: (active: boolean) => void) => void = () => {},
+  onHistoryMeta: (hasMore: boolean, loadMore: () => void) => void = () => {}) {
   const current = doc(database, 'peladas', 'current');
   const history = collection(current, 'history');
   let root: AppState | null = null;
@@ -44,10 +48,21 @@ export function subscribePelada(onState: (state: AppState, cached: boolean, hist
   let historyDirty = true;
   let historyActive = false;
   let historySubscribed = false;
+  let historyLimit = DEFAULT_HISTORY_LIMIT;
+  let hasMoreHistory = false;
   let combined: AppState | null = null;
   let mergedMatches: MatchResult[] = [];
   let mergedAttendance: DayAttendanceRecord[] = [];
   let stopHistory = () => {};
+  const loadMore = () => {
+    historyLimit += HISTORY_PAGE_STEP;
+    if (historyActive && root && epoch) {
+      stopHistory();
+      stopHistory = () => {};
+      historySubscribed = false;
+      listenToHistory(epoch);
+    }
+  };
   const emit = () => {
     if (!root) return;
     if (historyDirty) {
@@ -62,14 +77,23 @@ export function subscribePelada(onState: (state: AppState, cached: boolean, hist
     // Live data can render before the history query finishes. Metadata-only events
     // reuse the state object so React and local storage do not process it again.
     const historyReady = !historyActive || (ready && (!historyCached || matches.length > 0 || attendance.length > 0));
+    onHistoryMeta(hasMoreHistory, loadMore);
     onState(combined, rootCached, historyReady);
   };
   const listenToHistory = (targetEpoch: string) => {
     if (!historyActive || !root || epoch !== targetEpoch || historySubscribed) return;
     historySubscribed = true;
-    stopHistory = onSnapshot(query(history, where('epoch', '==', targetEpoch)), { includeMetadataChanges: true }, archive => {
+    const historyQuery = query(
+      history,
+      where('epoch', '==', targetEpoch),
+      where('kind', '==', 'match'),
+      orderBy('record.timestamp', 'desc'),
+      limit(historyLimit)
+    );
+    stopHistory = onSnapshot(historyQuery, { includeMetadataChanges: true }, archive => {
       if (epoch !== targetEpoch) return;
       try {
+        hasMoreHistory = archive.docs.length >= historyLimit;
         if (!ready || archive.docChanges().length > 0) {
           const nextMatches: MatchResult[] = [];
           const nextAttendance: DayAttendanceRecord[] = [];
@@ -143,18 +167,36 @@ export async function commitPelada(
   fallback: AppState,
   updater: (previous: AppState) => AppState,
   options: { admin?: boolean; clearHistory?: boolean; matchId?: string | null } = {},
-  database: Firestore = db
+  database?: Firestore
 ) {
-  const current = doc(database, 'peladas', 'current');
+  const targetDb = database ?? (options.admin ? adminDb : db);
+  const current = doc(targetDb, 'peladas', 'current');
   const history = collection(current, 'history');
   let oldEpoch: string | null = null;
   const newEpoch = crypto.randomUUID();
-  await runTransaction(database, async transaction => {
+  await runTransaction(targetDb, async transaction => {
     const snapshot = await transaction.get(current);
     if (!snapshot.exists() && !options.admin) throw new Error('Peça ao administrador para iniciar o dia.');
-    const previous = snapshot.exists() ? readAppState(snapshot.data()) : readAppState(fallback);
-    if (previous.dayId !== fallback.dayId) throw new Error('O dia mudou em outro dispositivo. Confira os dados e tente novamente.');
-    if ('matchId' in options && previous.currentMatch?.id !== (options.matchId ?? undefined)) {
+    let previous: AppState;
+    let recovered = false;
+    if (snapshot.exists()) {
+      try {
+        previous = readAppState(snapshot.data());
+      } catch (error) {
+        if (options.admin && options.clearHistory) {
+          const raw = snapshot.data() as { historyEpoch?: unknown } | undefined;
+          previous = readAppState(fallback);
+          if (typeof raw?.historyEpoch === 'string') previous.historyEpoch = raw.historyEpoch;
+          recovered = true;
+        } else {
+          throw error;
+        }
+      }
+    } else {
+      previous = readAppState(fallback);
+    }
+    if (!recovered && previous.dayId !== fallback.dayId) throw new Error('O dia mudou em outro dispositivo. Confira os dados e tente novamente.');
+    if (!recovered && 'matchId' in options && previous.currentMatch?.id !== (options.matchId ?? undefined)) {
       throw new Error('A partida mudou em outro dispositivo. Confira o placar e tente novamente.');
     }
     const updated = updater(previous);
@@ -189,12 +231,14 @@ export async function commitPelada(
     transaction.set(current, clean(stored));
   });
   if (oldEpoch) {
-    // The epoch change hides old records atomically. Remove them in bounded batches.
-    const old = await getDocs(query(history, where('epoch', '==', oldEpoch)));
-    for (let offset = 0; offset < old.docs.length; offset += 400) {
-      const batch = writeBatch(database);
-      old.docs.slice(offset, offset + 400).forEach(item => batch.delete(item.ref));
+    // The epoch change hides old records atomically. Remove them in bounded pages.
+    while (true) {
+      const old = await getDocs(query(history, where('epoch', '==', oldEpoch), limit(400)));
+      if (old.empty) break;
+      const batch = writeBatch(targetDb);
+      old.docs.forEach(item => batch.delete(item.ref));
       await batch.commit();
+      if (old.docs.length < 400) break;
     }
   }
 }

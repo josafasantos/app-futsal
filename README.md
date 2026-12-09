@@ -18,27 +18,21 @@ npm run dev
 
 ## Acesso e senha
 
-- **Livre, sem login:** acompanhar e controlar placar, gols, cronômetro, presença, sorteio, fila, substituições, trocas e confirmação de resultados.
-- **Senha de administrador:** iniciar o dia, finalizar o dia, configurações, edição de regras, cadastros, exclusão de históricos e restauração da demonstração.
-- Iniciar e finalizar o dia, abrir **Configurações da Partida**, abrir **Cadastros & Jogadores**, entrar na edição de um jogador e abrir **Editar Regras** pedem a senha em cada operação, mesmo que a sessão já esteja desbloqueada.
+- **Código da Pelada (conta do grupo):** necessário na primeira abertura em cada aparelho para visualizar e operar placar, gols, cronômetro, presença, sorteio, fila, substituições, trocas e confirmação de resultados. A sessão do grupo permanece salva no aparelho até clicar em **Sair do grupo**.
+- **Senha de administrador (sessão em memória):** exigida para iniciar o dia, finalizar o dia, configurações, edição de regras, cadastros, exclusão de históricos e restauração da demonstração. A sessão administrativa roda em instância isolada em memória (`inMemoryPersistence`) e é encerrada automaticamente ao concluir operações isoladas ou fechar os modais administrativos.
 
-A senha é validada pelo Firebase Authentication. Não há senha ou hash de senha no JavaScript público, nem desbloqueio por uma flag no sessionStorage. As regras do Firestore verificam o UID do administrador, independentemente da interface. A leitura do estado e o controle dos jogos permanecem públicos por decisão do produto.
-
-### Configuração em produção
-
-Administrador configurado em 23/11/2026: conta `administrador@app-futsal.local`, UID `na-quadra-admin`, vinculada em `accessControl/admin`. A senha anterior foi preservada pela importação de seu hash SHA-256 (uma rodada), sem inserir a senha no código ou recuperá-la em texto. E-mail/senha está habilitado, e o plano de cobrança não foi alterado.
-
-Aplicativo e regras publicados juntos. A verificação confirmou que o HTML e as regras ativos correspondem ao build e ao arquivo local. Os 21 cadastros, três partidas e dois registros de presença existentes foram preservados. Backup anterior à configuração está na pasta local ignorada pelo Git `.firebase/backups`.
+As credenciais do grupo e do administrador são validadas pelo Firebase Authentication. Não há senha ou hash de acesso no JavaScript público. As regras do Firestore validam os UIDs em `accessControl/member` e `accessControl/admin` no servidor.
 
 ### Configurar outra instalação
 
-1. No projeto Firebase `app-futsal-5693e`, abra **Authentication → Sign-in method** e habilite **E-mail/senha**.
-2. Em **Authentication → Users**, crie a conta administrativa com o e-mail `administrador@app-futsal.local` e a senha desejada. Você pode usar a senha anterior do app; ela precisa ser cadastrada no Authentication, pois o antigo hash local não é uma conta Firebase.
-3. Copie o **UID** desse usuário. No Firestore, crie o documento **`accessControl/admin`** com o campo string **`uid`** igual ao UID copiado. Somente o console/Admin SDK pode gravar esse documento; o aplicativo não concede permissões a si mesmo.
-4. Se optar por outro e-mail, copie `.env.example` para `.env.local`, ajuste `VITE_ADMIN_EMAIL` e reconstrua o app. O e-mail é um identificador público. **Nunca coloque a senha em variáveis VITE_.**
-5. Publique as regras e o aplicativo na mesma atualização. Não publique apenas o Hosting, mantendo as regras antigas abertas.
-
-Em outra instalação sem essa configuração, o jogo continua público em um dia existente, mas as operações administrativas falham de forma segura. A tela de senha permanece igual para o usuário: apenas a senha é solicitada.
+1. No projeto Firebase, abra **Authentication → Sign-in method** e habilite **E-mail/senha**.
+2. Em **Authentication → Users**, crie a conta do grupo (padrão `pelada@app-futsal.local`) e a conta administrativa (padrão `administrador@app-futsal.local`) com senhas fortes distintas.
+3. Copie os **UIDs** das duas contas. No Firestore, crie:
+   - **`accessControl/member`** com o campo string **`uid`** igual ao UID da conta do grupo.
+   - **`accessControl/admin`** com o campo string **`uid`** igual ao UID da conta administrativa.
+   Somente o console/Admin SDK pode gravar esses documentos; o aplicativo não concede permissões a si mesmo.
+4. Opcionalmente, copie `.env.example` para `.env.local` para customizar `VITE_MEMBER_EMAIL`, `VITE_ADMIN_EMAIL`, `VITE_RECAPTCHA_SITE_KEY` (App Check) ou `VITE_FIREBASE_*` e reconstrua o app. **Nunca coloque senhas em variáveis `VITE_`.**
+5. Publique as regras, índices e o aplicativo na mesma atualização. Não publique apenas o Hosting mantendo regras antigas abertas.
 
 ## Partidas e rodízio
 

@@ -16,6 +16,7 @@ import {
 import { PasswordPromptModal } from './PasswordPromptModal';
 import { ConfirmModal } from './ConfirmModal';
 import { playersInAlphabeticalOrder } from '../utils/domain';
+import { lockAdmin } from '../auth';
 
 export const PresenceView: React.FC = () => {
   const {
@@ -54,6 +55,12 @@ export const PresenceView: React.FC = () => {
   const presentCount = state.presentPlayers.length;
   const allPlayers = playersInAlphabeticalOrder(state.players);
   const activePlayersCount = allPlayers.filter(p => !p.inactive).length;
+
+  const closeManageModal = () => {
+    setShowManageModal(false);
+    setEditingId(null);
+    void lockAdmin();
+  };
 
   const handleOpenManageClick = () => {
     setPendingEdit(null);
@@ -282,8 +289,8 @@ export const PresenceView: React.FC = () => {
         <dialog
           ref={manageDialogRef}
           aria-labelledby="manage-players-title"
-          onCancel={e => { e.preventDefault(); setShowManageModal(false); }}
-          onClick={e => { if (e.target === e.currentTarget) setShowManageModal(false); }}
+          onCancel={e => { e.preventDefault(); closeManageModal(); }}
+          onClick={e => { if (e.target === e.currentTarget) closeManageModal(); }}
           className="m-auto w-[calc(100%-1.5rem)] max-w-lg max-h-[90dvh] overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 p-0 text-slate-100 shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm"
         >
           <div className="flex flex-col max-h-[90dvh] min-w-0">
@@ -293,7 +300,7 @@ export const PresenceView: React.FC = () => {
                 <span>Cadastros de Jogadores</span>
               </h3>
               <button
-                onClick={() => setShowManageModal(false)}
+                onClick={closeManageModal}
                 aria-label="Fechar cadastros"
                 className="text-slate-400 hover:text-white p-1 rounded-lg"
               >
@@ -423,7 +430,7 @@ export const PresenceView: React.FC = () => {
 
             <div className="shrink-0 p-3 bg-slate-950 border-t border-slate-800 flex justify-end">
               <button
-                onClick={() => setShowManageModal(false)}
+                onClick={closeManageModal}
                 className="px-4 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-xl"
               >
                 Concluir

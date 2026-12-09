@@ -11,6 +11,7 @@ import { readAppState } from '../src/utils/state.ts';
 
 test('Opening match settings always requires password, including after an unlocked session and after reopening', () => {
   let hook = 0;
+  let lockCalls = 0;
   const hooks: unknown[] = [];
   const jsx = (type: unknown, props: any) => ({ type, props });
   const module = { exports: {} as { Header: () => any } };
@@ -23,6 +24,7 @@ test('Opening match settings always requires password, including after an unlock
     if (id === 'react/jsx-runtime') return { jsx, jsxs: jsx, Fragment: 'fragment' };
     if (id === 'lucide-react') return new Proxy({}, { get: (_target, property) => String(property) });
     if (id.includes('context/AppContext')) return { useApp: () => ({ state: getInitialState(), syncStatus: 'synced' }) };
+    if (id.includes('auth')) return { lockAdmin: () => { lockCalls += 1; }, signOutMember: () => {} };
     if (id.includes('PasswordPromptModal')) return { PasswordPromptModal: 'PasswordPromptModal', isSessionUnlocked: () => true };
     if (id.includes('SettingsModal')) return { SettingsModal: 'SettingsModal' };
     if (id.includes('ConfirmModal')) return { ConfirmModal: 'ConfirmModal' };
@@ -51,6 +53,7 @@ test('Opening match settings always requires password, including after an unlock
   assert.ok(tree.some(n => n.type === 'SettingsModal'));
   assert.ok(!tree.some(n => n.type === 'PasswordPromptModal'));
   tree.find(n => n.type === 'SettingsModal').props.onClose();
+  assert.equal(lockCalls, 1, 'Closing settings must lock admin session');
   open();
   tree = render();
   assert.ok(tree.some(n => n.type === 'PasswordPromptModal'));
@@ -106,6 +109,7 @@ test('Editing rules always asks for password even in an unlocked session and aft
 
 test('Registration and player editing ask for password on every opening despite an unlocked session', () => {
   let hook = 0;
+  let lockCalls = 0;
   const hooks: unknown[] = [];
   const jsx = (type: unknown, props: any) => ({ type, props });
   const module = { exports: {} as { PresenceView: () => any } };
@@ -118,6 +122,7 @@ test('Registration and player editing ask for password on every opening despite 
     if (id === 'react/jsx-runtime') return { jsx, jsxs: jsx, Fragment: 'fragment' };
     if (id === 'lucide-react') return new Proxy({}, { get: (_target, property) => String(property) });
     if (id.includes('context/AppContext')) return { useApp: () => ({ state: getInitialState() }) };
+    if (id.includes('auth')) return { lockAdmin: () => { lockCalls += 1; } };
     if (id.includes('utils/domain')) return domain;
     if (id.includes('PasswordPromptModal')) return { PasswordPromptModal: 'PasswordPromptModal', isSessionUnlocked: () => true };
     if (id.includes('ConfirmModal')) return { ConfirmModal: 'ConfirmModal' };
@@ -138,6 +143,7 @@ test('Registration and player editing ask for password on every opening despite 
   tree = render();
   assert.ok(tree.some(n => n.props?.['aria-labelledby'] === 'manage-players-title'));
   tree.find(n => n.props?.['aria-label'] === 'Fechar cadastros').props.onClick();
+  assert.equal(lockCalls, 1, 'Closing player management must lock admin session');
   open();
   tree = render();
   assert.ok(tree.some(n => n.type === 'PasswordPromptModal'));
@@ -195,7 +201,7 @@ function harness(active = false, testMode = false) {
     if (id.includes('utils/state')) return { readAppState };
     if (id.includes('data/testSession')) return testSession;
     if (id.includes('PasswordPromptModal')) return { PasswordPromptModal: 'PasswordPromptModal' };
-    if (id.includes('auth')) return { isSessionUnlocked: () => authenticated };
+    if (id.includes('auth')) return { isSessionUnlocked: () => authenticated, lockAdmin: () => { authenticated = false; } };
     if (id.includes('data/peladaStore')) return { subscribePelada: () => () => {}, commitPelada: async (_fallback: unknown, updater: (s: typeof state) => typeof state, options: { admin?: boolean }) => { writes.push(options); state = updater(state); } };
     throw new Error(`Unexpected import ${id}`);
   };
@@ -424,7 +430,7 @@ test('All three reports use current player names and drop deleted player identit
     if (id === 'react/jsx-runtime') return { jsx, jsxs: jsx };
     if (id === 'lucide-react') return { BarChart3: 'Chart', Clock: 'Clock' };
     if (id.includes('utils/reports')) return reports;
-    if (id.includes('context/AppContext')) return { useApp: () => ({ state, historyLoading: false }) };
+    if (id.includes('context/AppContext')) return { useApp: () => ({ state, historyLoading: false, hasMoreHistory: false, loadMoreHistory: () => {} }) };
     throw new Error(`Unexpected import ${id}`);
   };
   const source = ts.transpileModule(readFileSync('src/components/ReportsView.tsx', 'utf8'), {

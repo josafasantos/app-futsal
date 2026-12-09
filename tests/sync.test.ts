@@ -14,6 +14,7 @@ function listenerHarness() {
   let setHistoryActive = (_active: boolean) => {};
   const sdk = {
     doc: () => 'current', collection: () => 'history', query: () => 'query', where: () => null,
+    orderBy: () => null, limit: () => null,
     onSnapshot: (target: string, _options: unknown, next: (snapshot: any) => void) => {
       const listener = { target, next, stopped: false };
       listeners.push(listener);
@@ -21,7 +22,7 @@ function listenerHarness() {
     }
   };
   const requireMock = (id: string) => id === 'firebase/firestore' ? sdk
-    : id.includes('utils/state') ? validation : id.includes('firebase.ts') ? { db: {} } : {};
+    : id.includes('utils/state') ? validation : id.includes('firebase.ts') ? { db: {}, adminDb: {} } : {};
   const source = ts.transpileModule(readFileSync('src/data/peladaStore.ts', 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
   }).outputText;

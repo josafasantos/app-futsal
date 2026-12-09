@@ -8,6 +8,15 @@
         { "fieldPath": "kind", "order": "ASCENDING" },
         { "fieldPath": "record.dayId", "order": "ASCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "history",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "epoch", "order": "ASCENDING" },
+        { "fieldPath": "kind", "order": "ASCENDING" },
+        { "fieldPath": "record.timestamp", "order": "DESCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []

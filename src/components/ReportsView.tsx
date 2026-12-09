@@ -4,7 +4,7 @@ import { BarChart3, Clock } from 'lucide-react';
 import { REPORT_PERIODS, filterReportHistory, type ReportPeriod } from '../utils/reports';
 
 export const ReportsView: React.FC = () => {
-  const { state, historyLoading } = useApp();
+  const { state, historyLoading, hasMoreHistory = false, loadMoreHistory } = useApp();
   const [reportTab, setReportTab] = useState<'goals' | 'matches' | 'history'>('goals');
   const [period, setPeriod] = useState<ReportPeriod>('all');
 
@@ -262,6 +262,18 @@ export const ReportsView: React.FC = () => {
               </div>
             ))
           )}
+        </div>
+      )}
+
+      {hasMoreHistory && (
+        <div className="flex justify-center pt-1">
+          <button
+            type="button"
+            onClick={() => loadMoreHistory?.()}
+            className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-emerald-400 transition-colors"
+          >
+            Carregar mais partidas antigas
+          </button>
         </div>
       )}
     </div>

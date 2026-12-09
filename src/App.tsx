@@ -1,11 +1,13 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
-import { TEST_SESSION_KEY } from './data/testSession';
+import { newTestDay, TEST_SESSION_KEY } from './data/testSession';
+import { observeMemberSession } from './auth';
 import { AppProvider, useApp } from './context/AppContext';
 import { Header } from './components/Header';
 import { Navigation } from './components/Navigation';
 import { CourtView } from './components/CourtView';
 import { QueueView } from './components/QueueView';
 import { PresenceView } from './components/PresenceView';
+import { GroupAccessGate } from './components/GroupAccessGate';
 const loadReports = () => import('./components/ReportsView');
 const loadRules = () => import('./components/RulesView');
 const ReportsView = lazy(() => loadReports().then(module => ({ default: module.ReportsView })));
@@ -43,6 +45,37 @@ export const App: React.FC = () => {
     try { return sessionStorage.getItem(TEST_SESSION_KEY) !== null; }
     catch { return false; }
   });
+  const [memberStatus, setMemberStatus] = useState<'loading' | 'signed_in' | 'signed_out'>('loading');
+
+  useEffect(() => {
+    if (testMode) return;
+    setMemberStatus('loading');
+    return observeMemberSession(signedIn => {
+      setMemberStatus(signedIn ? 'signed_in' : 'signed_out');
+    });
+  }, [testMode]);
+
+  const enterTestMode = () => {
+    try {
+      sessionStorage.setItem(TEST_SESSION_KEY, JSON.stringify(newTestDay()));
+      setTestMode(true);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  if (!testMode && memberStatus === 'loading') {
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-300 flex items-center justify-center p-4 text-sm">
+        <p role="status">Verificando acesso…</p>
+      </div>
+    );
+  }
+
+  if (!testMode && memberStatus === 'signed_out') {
+    return <GroupAccessGate onEnterTestMode={enterTestMode} />;
+  }
+
   return (
     <AppProvider key={testMode ? 'test' : 'official'} testMode={testMode} onModeChange={setTestMode}>
       <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] selection:bg-emerald-500 selection:text-white">

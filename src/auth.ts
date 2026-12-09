@@ -1,30 +1,112 @@
 import { doc, getDocFromServer } from 'firebase/firestore';
-import { app, db } from './firebase';
+import { adminApp, adminDb, app, db } from './firebase';
+
+const ADMIN_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
+const env = import.meta.env as (Partial<ImportMetaEnv> & Record<string, string | undefined>) | undefined;
 
 let unlockedUid: string | null = null;
-let observing = false;
+let observingAdmin = false;
+let adminIdleTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearAdminIdleTimer() {
+  if (adminIdleTimer !== null) {
+    clearTimeout(adminIdleTimer);
+    adminIdleTimer = null;
+  }
+}
+
+function scheduleAdminIdleLock() {
+  clearAdminIdleTimer();
+  if (typeof window !== 'undefined') {
+    adminIdleTimer = setTimeout(() => { void lockAdmin(); }, ADMIN_IDLE_TIMEOUT_MS);
+  }
+}
 
 export const isSessionUnlocked = () => unlockedUid !== null;
 
 export async function unlockAdmin(password: string) {
-  const { browserSessionPersistence, getAuth, onAuthStateChanged, setPersistence, signInWithEmailAndPassword, signOut } = await import('firebase/auth');
-  const auth = getAuth(app);
-  if (!observing) {
-    observing = true;
+  const { getAuth, inMemoryPersistence, onAuthStateChanged, setPersistence, signInWithEmailAndPassword, signOut } = await import('firebase/auth');
+  const auth = getAuth(adminApp);
+  if (!observingAdmin) {
+    observingAdmin = true;
     onAuthStateChanged(auth, user => {
-      if (user?.uid !== unlockedUid) unlockedUid = null;
+      if (user?.uid !== unlockedUid) {
+        unlockedUid = null;
+        clearAdminIdleTimer();
+      }
     });
   }
   unlockedUid = null;
-  await setPersistence(auth, browserSessionPersistence);
-  const email = import.meta.env.VITE_ADMIN_EMAIL || 'administrador@app-futsal.local';
+  clearAdminIdleTimer();
+  await setPersistence(auth, inMemoryPersistence);
+  const email = env?.VITE_ADMIN_EMAIL || 'administrador@app-futsal.local';
   const { user } = await signInWithEmailAndPassword(auth, email, password);
   try {
-    const access = await getDocFromServer(doc(db, 'accessControl', 'admin'));
+    const access = await getDocFromServer(doc(adminDb, 'accessControl', 'admin'));
     if (!access.exists() || access.data().uid !== user.uid) throw new Error('Administrador não autorizado.');
     unlockedUid = user.uid;
+    scheduleAdminIdleLock();
   } catch (error) {
     await signOut(auth);
     throw error;
   }
+}
+
+export async function lockAdmin() {
+  unlockedUid = null;
+  clearAdminIdleTimer();
+  try {
+    const { getAuth, signOut } = await import('firebase/auth');
+    const auth = getAuth(adminApp);
+    if (auth.currentUser) await signOut(auth);
+  } catch {
+    // ignore signOut errors during cleanup
+  }
+}
+
+export async function signInMember(password: string) {
+  const { browserLocalPersistence, getAuth, setPersistence, signInWithEmailAndPassword, signOut } = await import('firebase/auth');
+  const auth = getAuth(app);
+  await setPersistence(auth, browserLocalPersistence);
+  const email = env?.VITE_MEMBER_EMAIL || 'pelada@app-futsal.local';
+  const { user } = await signInWithEmailAndPassword(auth, email, password);
+  try {
+    const [memberAccess, adminAccess] = await Promise.all([
+      getDocFromServer(doc(db, 'accessControl', 'member')).catch(() => null),
+      getDocFromServer(doc(db, 'accessControl', 'admin')).catch(() => null)
+    ]);
+    const isMember = Boolean(memberAccess?.exists() && memberAccess.data().uid === user.uid);
+    const isAdmin = Boolean(adminAccess?.exists() && adminAccess.data().uid === user.uid);
+    if (!isMember && !isAdmin) throw new Error('Acesso não autorizado para este grupo.');
+  } catch (error) {
+    await signOut(auth);
+    throw error;
+  }
+}
+
+export async function signOutMember() {
+  try {
+    const { getAuth, signOut } = await import('firebase/auth');
+    await signOut(getAuth(app));
+  } finally {
+    await lockAdmin();
+  }
+}
+
+export function observeMemberSession(onChange: (signedIn: boolean) => void): () => void {
+  let cancelled = false;
+  let unsubscribe = () => {};
+  void import('firebase/auth').then(({ getAuth, onAuthStateChanged }) => {
+    if (cancelled) return;
+    const auth = getAuth(app);
+    unsubscribe = onAuthStateChanged(auth, user => {
+      if (!cancelled) onChange(Boolean(user));
+    });
+  }).catch(() => {
+    if (!cancelled) onChange(false);
+  });
+  return () => {
+    cancelled = true;
+    unsubscribe();
+  };
 }

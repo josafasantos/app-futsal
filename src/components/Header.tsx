@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { Play, Square, Settings as SettingsIcon, Cloud, CloudOff, RefreshCw } from 'lucide-react';
+import { lockAdmin, signOutMember } from '../auth';
 import { SettingsModal } from './SettingsModal';
 import { PasswordPromptModal } from './PasswordPromptModal';
 import { ConfirmModal } from './ConfirmModal';
@@ -9,6 +10,7 @@ import { InstallAppButton } from './InstallAppButton';
 export const Header: React.FC = () => {
   const { state, syncStatus, startDay, endDay, testMode, switchMode } = useApp();
   const [showModePrompt, setShowModePrompt] = useState(false);
+  const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
   const [showPasswordPrompt, setShowPasswordPrompt] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showEndDayConfirm, setShowEndDayConfirm] = useState(false);
@@ -129,8 +131,17 @@ export const Header: React.FC = () => {
             </button>
           </div>
         </div>
-        <div className="mx-auto mt-2 flex max-w-6xl items-center justify-end gap-3 text-xs">
+        <div className="mx-auto mt-2 flex max-w-6xl items-center justify-end gap-2 text-xs">
           {testMode && <strong className="mr-auto text-amber-300">Modo de teste · Somente nesta aba</strong>}
+          {!testMode && (
+            <button
+              type="button"
+              onClick={() => setShowSignOutConfirm(true)}
+              className="rounded-lg border border-slate-700 px-3 py-1.5 font-medium text-slate-300 hover:bg-slate-800 hover:text-white"
+            >
+              Sair do grupo
+            </button>
+          )}
           <button className="rounded-lg border border-amber-700/60 px-3 py-1.5 font-medium text-amber-300 hover:bg-amber-950" onClick={() => setShowModePrompt(true)}>
             {testMode ? 'Sair do teste' : 'Modo de teste'}
           </button>
@@ -150,7 +161,18 @@ export const Header: React.FC = () => {
         />
       )}
 
-      {showSettings && <SettingsModal onClose={() => setShowSettings(false)} />}
+      {showSettings && <SettingsModal onClose={() => { setShowSettings(false); void lockAdmin(); }} />}
+
+      {showSignOutConfirm && (
+        <ConfirmModal
+          title="Sair do grupo?"
+          message="Este aparelho voltará a pedir o código da pelada na próxima abertura."
+          confirmLabel="Sair"
+          cancelLabel="Cancelar"
+          onConfirm={() => { void signOutMember(); }}
+          onClose={() => setShowSignOutConfirm(false)}
+        />
+      )}
 
       {showEndDayConfirm && (
         <ConfirmModal

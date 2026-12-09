@@ -5,6 +5,16 @@ service cloud.firestore {
       return request.auth != null &&
         get(/databases/$(database)/documents/accessControl/admin).data.uid == request.auth.uid;
     }
+    function member() {
+      return request.auth != null && (
+        admin() ||
+        (exists(/databases/$(database)/documents/accessControl/member) &&
+          get(/databases/$(database)/documents/accessControl/member).data.uid == request.auth.uid)
+      );
+    }
+    function expectedWinner(a, b) {
+      return a > b ? 'A' : (b > a ? 'B' : 'DRAW');
+    }
     function validTeam(t) {
       return t is map && t.name is string && t.name.size() <= 120 &&
         t.playerIds is list && t.playerIds.size() <= 6 &&
@@ -49,7 +59,11 @@ service cloud.firestore {
             d.queue.toSet().intersection(d.currentMatch.teamB.playerIds.toSet()).size() == 0));
     }
     match /accessControl/admin {
-      allow get: if request.auth != null;
+      allow get: if request.auth != null && resource.data.uid == request.auth.uid;
+      allow list, write: if false;
+    }
+    match /accessControl/member {
+      allow get: if request.auth != null && resource.data.uid == request.auth.uid;
       allow list, write: if false;
     }
     match /peladas/current {
@@ -66,35 +80,43 @@ service cloud.firestore {
             result.teamB.score == before.currentMatch.teamB.score &&
             getAfter(/databases/$(database)/documents/peladas/current/history/$(before.get('historyEpoch', 'legacy') + '_match_' + result.id)).data.record == result);
       }
-      allow read: if true;
+      allow read: if member();
       allow create: if admin() && validState(request.resource.data) && request.resource.data.get('lastMatchResult', null) == null;
       allow update: if validState(request.resource.data) && validLastResultChange() && (admin() ||
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+        (member() && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'presentPlayers', 'dayAttendees', 'queue', 'queueWaitCounts', 'hasPlayedToday', 'currentMatch', 'lastMatchResult'
-        ]));
+        ])));
       allow delete: if false;
       match /history/{recordId} {
         function currentState() { return get(/databases/$(database)/documents/peladas/current).data; }
         function afterState() { return getAfter(/databases/$(database)/documents/peladas/current).data; }
-        function publicMatchRecord() {
+        function memberMatchRecord() {
           let d = request.resource.data;
           let before = currentState();
           let after = afterState();
-          return d.keys().hasOnly(['epoch', 'kind', 'record']) && d.kind == 'match' &&
+          let expectedId = before.get('historyEpoch', 'legacy') + '_match_' + before.currentMatch.id;
+          return member() && recordId == expectedId &&
+            d.keys().hasOnly(['epoch', 'kind', 'record']) && d.kind == 'match' &&
             d.epoch == before.get('historyEpoch', 'legacy') && before.currentMatch != null &&
             before.dayActive && after.dayId == before.dayId &&
             (after.currentMatch == null || after.currentMatch.id != before.currentMatch.id) &&
-            d.record is map && d.record.id == before.currentMatch.id && d.record.dayId == before.dayId &&
+            d.record is map &&
+            d.record.keys().hasOnly(['id', 'dayId', 'playedAt', 'timestamp', 'durationSeconds', 'teamA', 'teamB', 'winner', 'goals']) &&
+            d.record.id == before.currentMatch.id && d.record.dayId == before.dayId &&
             d.record.teamA.score == before.currentMatch.teamA.score && d.record.teamB.score == before.currentMatch.teamB.score &&
+            d.record.winner == expectedWinner(before.currentMatch.teamA.score, before.currentMatch.teamB.score) &&
             d.record.goals == before.currentMatch.goals && d.record.timestamp is number &&
-            d.record.playedAt is string && d.record.durationSeconds is int &&
-            d.record.teamA.playerIds is list && d.record.teamB.playerIds is list &&
-            d.record.teamA.playerNames is list && d.record.teamB.playerNames is list &&
-            d.record.teamA.name is string && d.record.teamB.name is string &&
-            d.record.winner in ['A', 'B', 'DRAW'];
+            d.record.playedAt is string && d.record.playedAt.size() <= 32 &&
+            d.record.durationSeconds is int && d.record.durationSeconds >= 0 && d.record.durationSeconds <= 86400 &&
+            d.record.teamA.playerIds is list && d.record.teamA.playerIds.size() <= 200 &&
+            d.record.teamB.playerIds is list && d.record.teamB.playerIds.size() <= 200 &&
+            d.record.teamA.playerNames is list && d.record.teamA.playerNames.size() == d.record.teamA.playerIds.size() &&
+            d.record.teamB.playerNames is list && d.record.teamB.playerNames.size() == d.record.teamB.playerIds.size() &&
+            d.record.teamA.name == before.currentMatch.teamA.name &&
+            d.record.teamB.name == before.currentMatch.teamB.name;
         }
-        allow read: if admin() || resource.data.epoch == currentState().get('historyEpoch', 'legacy');
-        allow create: if admin() || publicMatchRecord();
+        allow read: if admin() || (member() && resource.data.epoch == currentState().get('historyEpoch', 'legacy'));
+        allow create: if admin() || memberMatchRecord();
         allow update, delete: if admin();
       }
     }

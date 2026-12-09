@@ -16,7 +16,7 @@ import {
 import type { NextMatchSelection } from '../utils/domain';
 import { commitPelada, hasPreviousMatchOnDay, subscribePelada } from '../data/peladaStore';
 import { mergeCachedHistory, readAppState } from '../utils/state';
-import { isSessionUnlocked } from '../auth';
+import { isSessionUnlocked, lockAdmin } from '../auth';
 import { PasswordPromptModal } from '../components/PasswordPromptModal';
 import { newTestDay, TEST_SESSION_KEY } from '../data/testSession';
 
@@ -31,6 +31,8 @@ interface AppContextType {
   activeTab: 'court' | 'queue' | 'presence' | 'reports' | 'rules';
   syncStatus: SyncStatus;
   historyLoading: boolean;
+  hasMoreHistory: boolean;
+  loadMoreHistory: () => void;
   checkPreviousMatchOnDay: () => Promise<boolean | null>;
   setActiveTab: (tab: 'court' | 'queue' | 'presence' | 'reports' | 'rules') => void;
   // Day actions
@@ -75,6 +77,7 @@ export const AppProvider: React.FC<{ children: ReactNode; testMode: boolean; onM
   const [activeTab, setActiveTab] = useState<'court' | 'queue' | 'presence' | 'reports' | 'rules'>('court');
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('syncing');
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [hasMoreHistory, setHasMoreHistory] = useState(false);
   const [error, setError] = useState('');
   const [adminAction, setAdminAction] = useState<{ title: string; run: () => void } | null>(null);
   const stateRef = useRef(state);
@@ -82,6 +85,7 @@ export const AppProvider: React.FC<{ children: ReactNode; testMode: boolean; onM
   const cached = useRef(true);
   const operations = useRef(Promise.resolve());
   const historySubscription = useRef<(active: boolean) => void>(() => {});
+  const loadMoreHistoryRef = useRef<() => void>(() => {});
   const activeTabRef = useRef(activeTab);
   activeTabRef.current = activeTab;
   stateRef.current = state;
@@ -120,6 +124,9 @@ export const AppProvider: React.FC<{ children: ReactNode; testMode: boolean; onM
       if (!fromCache && activeTabRef.current === 'reports') setHistoryLoading(false);
     }, undefined, setHistoryActive => {
       historySubscription.current = setHistoryActive;
+    }, (hasMore, loadMore) => {
+      setHasMoreHistory(hasMore);
+      loadMoreHistoryRef.current = loadMore;
     });
   }, [testMode]);
 
@@ -151,7 +158,7 @@ export const AppProvider: React.FC<{ children: ReactNode; testMode: boolean; onM
   };
 
   const updateAndSync = (updater: (prev: AppState) => AppState,
-    options: { admin?: boolean; clearHistory?: boolean; matchId?: string | null } = {}) => {
+    options: { admin?: boolean; clearHistory?: boolean; matchId?: string | null; lockAfter?: boolean } = {}) => {
     if (testMode) {
       try {
         const next = readAppState(updater(stateRef.current));
@@ -184,7 +191,10 @@ export const AppProvider: React.FC<{ children: ReactNode; testMode: boolean; onM
         setError(code === 'permission-denied' ? 'Ação não autorizada. Valide o acesso de administrador e tente novamente.'
           : code === 'unavailable' ? 'Sem conexão com o servidor. Reconecte e tente novamente.'
           : error instanceof Error ? error.message : 'Não foi possível salvar. Tente novamente.');
-      }).finally(() => { pending.current -= 1; });
+      }).finally(() => {
+        pending.current -= 1;
+        if (options.admin && options.lockAfter) void lockAdmin();
+      });
   };
 
   const updateMatchAndSync = (updater: (prev: AppState) => AppState) => {
@@ -199,7 +209,7 @@ export const AppProvider: React.FC<{ children: ReactNode; testMode: boolean; onM
         throw new Error('Altere o tamanho dos times e o limite de jogos antes do sorteio ou após finalizar o dia.');
       }
       return { ...prev, settings: { ...prev.settings, ...newSettings } };
-    }, { admin: true });
+    }, { admin: true, lockAfter: true });
   };
 
   const startDay = () => requestAdmin('Iniciar dia de pelada', () => {
@@ -208,11 +218,11 @@ export const AppProvider: React.FC<{ children: ReactNode; testMode: boolean; onM
       if (prev.dayActive) return prev;
       return { ...prev, dayActive: true, dayId, dayConfirmed: { ...prev.preparedConfirmed },
         preparedConfirmed: {}, presentPlayers: [], dayAttendees: [], queue: [], queueWaitCounts: {}, hasPlayedToday: [], currentMatch: null };
-    }, { admin: true });
+    }, { admin: true, lockAfter: true });
   }, true);
 
   const endDay = () => requestAdmin('Finalizar dia de pelada', () => {
-    updateAndSync(endPlayingDay, { admin: true });
+    updateAndSync(endPlayingDay, { admin: true, lockAfter: true });
   }, true);
 
   // Player registration
@@ -480,19 +490,19 @@ export const AppProvider: React.FC<{ children: ReactNode; testMode: boolean; onM
       matchHistory: [],
       attendanceHistory: [],
       lastMatchResult: null
-    }), { admin: true, clearHistory: true });
+    }), { admin: true, clearHistory: true, lockAfter: true });
   };
 
   const updateRules = (newRules: string) => {
     updateAndSync(prev => ({
       ...prev,
       rules: newRules.slice(0, 10000)
-    }), { admin: true });
+    }), { admin: true, lockAfter: true });
   };
 
   const resetToDemo = () => {
     const initial = getInitialState();
-    updateAndSync(() => initial, { admin: true, clearHistory: true });
+    updateAndSync(() => initial, { admin: true, clearHistory: true, lockAfter: true });
   };
 
   return (
@@ -504,6 +514,8 @@ export const AppProvider: React.FC<{ children: ReactNode; testMode: boolean; onM
         activeTab,
         syncStatus,
         historyLoading,
+        hasMoreHistory,
+        loadMoreHistory: () => loadMoreHistoryRef.current(),
         checkPreviousMatchOnDay,
         setActiveTab,
         startDay,

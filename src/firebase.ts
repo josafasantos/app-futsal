@@ -1,7 +1,7 @@
 import { initializeApp } from 'firebase/app';
 import { getFirestore } from 'firebase/firestore';
 
-const env = import.meta.env as Partial<ImportMetaEnv> | undefined;
+const env = import.meta.env as (Partial<ImportMetaEnv> & Record<string, string | undefined>) | undefined;
 
 export const firebaseConfig = {
   projectId: env?.VITE_FIREBASE_PROJECT_ID || "app-futsal-5693e",
@@ -14,3 +14,15 @@ export const firebaseConfig = {
 
 export const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app);
+
+export const adminApp = initializeApp(firebaseConfig, 'admin');
+export const adminDb = getFirestore(adminApp);
+
+const recaptchaSiteKey = env?.VITE_RECAPTCHA_SITE_KEY?.trim();
+if (typeof window !== 'undefined' && recaptchaSiteKey) {
+  void import('firebase/app-check').then(({ initializeAppCheck, ReCaptchaV3Provider }) => {
+    const provider = new ReCaptchaV3Provider(recaptchaSiteKey);
+    initializeAppCheck(app, { provider, isTokenAutoRefreshEnabled: true });
+    initializeAppCheck(adminApp, { provider, isTokenAutoRefreshEnabled: true });
+  }).catch(() => {});
+}
