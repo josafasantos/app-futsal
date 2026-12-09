@@ -20,8 +20,8 @@ export const adminDb = getFirestore(adminApp);
 
 const recaptchaSiteKey = (env?.VITE_RECAPTCHA_SITE_KEY || '6LepDkMuAAAAADOeuCvwurTpQr9J5NFN-qnMo9_G').trim();
 if (typeof window !== 'undefined' && recaptchaSiteKey) {
-  void import('firebase/app-check').then(({ initializeAppCheck, ReCaptchaV3Provider }) => {
-    const provider = new ReCaptchaV3Provider(recaptchaSiteKey);
+  void import('firebase/app-check').then(({ initializeAppCheck, ReCaptchaEnterpriseProvider }) => {
+    const provider = new ReCaptchaEnterpriseProvider(recaptchaSiteKey);
     initializeAppCheck(app, { provider, isTokenAutoRefreshEnabled: true });
     initializeAppCheck(adminApp, { provider, isTokenAutoRefreshEnabled: true });
   }).catch(() => {});
